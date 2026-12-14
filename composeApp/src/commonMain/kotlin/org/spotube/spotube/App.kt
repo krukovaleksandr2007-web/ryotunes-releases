@@ -176,6 +176,9 @@ fun App(
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF15131B)))
         return
     }
+    if (getPlatform().type == PlatformType.Android) {
+        org.spotube.spotube.modules.update.RyotunesStartupUpdateCheck(userSettings.autoCheckForUpdates)
+    }
     // Live player facts are only observed (and the theme only re-evaluated) when the theme actually reads them.
     val themeContext = if (precompiledTheme.needsLiveContext) {
         koinInject<org.spotube.spotube.core.ui.theming.engine.ThemeContextService>().context.collectAsStateWithLifecycle().value

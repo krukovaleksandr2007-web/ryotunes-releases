@@ -37,6 +37,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
@@ -60,6 +62,12 @@ class DeviceAudioPlayerQueue(
     private val collectionHistoryState = MutableStateFlow<List<QueueCollectionEntry>>(emptyList())
 
     private var isRestoringPersistedState = true
+
+    // A load or track change reaches persistQueueState from several collectors at once, each
+    // re-encoding the whole queue. The mutex makes them run one after another and the last
+    // written state lets the repeats see that there is nothing new to write.
+    private val persistMutex = Mutex()
+    private var lastPersistedState: PersistedQueueState? = null
 
     // Eagerly: callers read `.value` (the stream proxy looks up the track it's asked to play,
     // Jam follows the room). With WhileSubscribed, `.value` went stale whenever nothing on
@@ -301,7 +309,10 @@ class DeviceAudioPlayerQueue(
         currentCollectionEntryState.value = null
         collectionHistoryState.value = emptyList()
         audioPlayer.load(emptyList(), autoPlay = false, startPosition = 0)
-        repository.clearState()
+        persistMutex.withLock {
+            repository.clearState()
+            lastPersistedState = null
+        }
         logger.i { "Queue cleared successfully" }
     }
 
@@ -489,10 +500,15 @@ class DeviceAudioPlayerQueue(
             return
         }
 
+        persistMutex.withLock { persistQueueStateLocked() }
+    }
+
+    private suspend fun persistQueueStateLocked() {
         val queueEntries = getQueue()
         if (queueEntries.isEmpty()) {
             logger.d { "Persisting queue state: clearing state (queue is empty)" }
             repository.clearState()
+            lastPersistedState = null
             return
         }
 
@@ -504,13 +520,19 @@ class DeviceAudioPlayerQueue(
         val normalizedCurrentIndex = currentIndex.coerceIn(0, queueEntries.lastIndex)
 
         logger.d { "Persisting queue state: ${queueEntries.size} entries, currentIndex=$currentIndex (normalized: $normalizedCurrentIndex)" }
-        repository.saveState(
-            PersistedQueueState(
-                entries = queueEntries,
-                currentIndex = normalizedCurrentIndex,
-                currentCollectionEntry = currentCollectionEntryState.value,
-                collectionHistory = collectionHistoryState.value)
-        )
+        val state = PersistedQueueState(
+            entries = queueEntries,
+            currentIndex = normalizedCurrentIndex,
+            currentCollectionEntry = currentCollectionEntryState.value,
+            collectionHistory = collectionHistoryState.value)
+        if (state == lastPersistedState) {
+            logger.v { "Skipping persist: queue state unchanged since the last write" }
+            return
+        }
+        // Forget the old state first: a failed write must not make a later retry look unchanged.
+        lastPersistedState = null
+        repository.saveState(state)
+        lastPersistedState = state
     }
 
     private fun updateCollectionContext(collectionEntry: QueueCollectionEntry?) {

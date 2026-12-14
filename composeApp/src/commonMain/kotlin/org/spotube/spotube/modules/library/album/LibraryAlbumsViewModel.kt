@@ -177,7 +177,7 @@ class LibraryAlbumsViewModel(
                 repository.pluginManager.selectedMetadataPlugin
                     .flatMapLatest { plugin -> plugin?.loggedInFlow ?: flowOf(false) }
                     .distinctUntilChanged(),
-                repository.savedAlbumIdsFlow
+                repository.savedAlbumChangesFlow
             ) { _, _ -> }.collect {
                 // The plugin flow also emits `false` while logged out or with no plugin selected,
                 // so the online list loads (as empty) even without an account; the screen shows the

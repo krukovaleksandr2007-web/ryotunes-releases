@@ -52,7 +52,9 @@ val version = "6.2.0"
 // Installer metadata (packageVersion) must stay numeric, so it keeps using plain `version`.
 val betaNumber: Int? = providers.gradleProperty("ryotunesBeta").orNull?.toIntOrNull() ?: 24
 val ryotunesUpdateTest = providers.gradleProperty("ryotunesUpdateTest").orNull == "true"
-val ryotunesReleaseChannel = providers.gradleProperty("ryotunesReleaseChannel").orNull.orEmpty()
+val ryotunesReleaseChannel = providers.gradleProperty("ryotunesReleaseChannel")
+    .orElse("krukovaleksandr2007-web/ryotunes-releases")
+    .get()
 require(ryotunesReleaseChannel.isEmpty() || ryotunesReleaseChannel.matches(Regex("[A-Za-z0-9._-]+/[A-Za-z0-9._-]+")))
 require(!ryotunesUpdateTest || gradle.startParameter.taskNames.none { it.contains("release", ignoreCase = true) })
 // Betas share the stable app id, so bump this for every beta: Android only updates to a higher versionCode.

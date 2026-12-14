@@ -35,6 +35,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -62,6 +64,19 @@ class LibraryRepository(
     private val savedArtistIds = MutableStateFlow<Set<String>>(emptySet())
     val savedArtistIdsFlow: StateFlow<Set<String>> = savedArtistIds.asStateFlow()
 
+    /**
+     * Bumped only when the saved playlists/albums/artists themselves change (save, remove, create,
+     * re-login). The `saved*IdsFlow` sets also grow while pages are fetched, so reloading a tab on
+     * them restarted it on every page: skeletons, the loaded pages and the scroll position were
+     * thrown away (the Tracks tab had the same problem, see `SavedTracksRepository.libraryChanges`).
+     */
+    private val playlistChanges = MutableStateFlow(0)
+    val savedPlaylistChangesFlow: StateFlow<Int> = playlistChanges.asStateFlow()
+    private val albumChanges = MutableStateFlow(0)
+    val savedAlbumChangesFlow: StateFlow<Int> = albumChanges.asStateFlow()
+    private val artistChanges = MutableStateFlow(0)
+    val savedArtistChangesFlow: StateFlow<Int> = artistChanges.asStateFlow()
+
     init {
         scope.launch {
             pluginManager.selectedMetadataPlugin
@@ -83,9 +98,9 @@ class LibraryRepository(
         playlistCache.invalidateAll()
         albumCache.invalidateAll()
         artistCache.invalidateAll()
-        savedPlaylistIds.value = emptySet()
-        savedAlbumIds.value = emptySet()
-        savedArtistIds.value = emptySet()
+        if (savedPlaylistIds.getAndUpdate { emptySet() }.isNotEmpty()) playlistChanges.update { it + 1 }
+        if (savedAlbumIds.getAndUpdate { emptySet() }.isNotEmpty()) albumChanges.update { it + 1 }
+        if (savedArtistIds.getAndUpdate { emptySet() }.isNotEmpty()) artistChanges.update { it + 1 }
     }
 
     suspend fun savedPlaylists(paginationStrategy: PaginationStrategy? = null) =
@@ -168,6 +183,7 @@ class LibraryRepository(
             }
             playlistCache.invalidateAll()
             savedPlaylistIds.value += ids.toSet()
+            playlistChanges.update { it + 1 }
         }
     }
 
@@ -180,6 +196,7 @@ class LibraryRepository(
             }
             playlistCache.invalidateAll()
             savedPlaylistIds.value -= ids.toSet()
+            playlistChanges.update { it + 1 }
         }
     }
 
@@ -218,6 +235,7 @@ class LibraryRepository(
             }
             albumCache.invalidateAll()
             savedAlbumIds.value += ids.toSet()
+            albumChanges.update { it + 1 }
         }
     }
 
@@ -230,6 +248,7 @@ class LibraryRepository(
             }
             albumCache.invalidateAll()
             savedAlbumIds.value -= ids.toSet()
+            albumChanges.update { it + 1 }
         }
     }
 
@@ -268,6 +287,7 @@ class LibraryRepository(
             }
             artistCache.invalidateAll()
             savedArtistIds.value += ids.toSet()
+            artistChanges.update { it + 1 }
         }
     }
 
@@ -280,6 +300,7 @@ class LibraryRepository(
             }
             artistCache.invalidateAll()
             savedArtistIds.value -= ids.toSet()
+            artistChanges.update { it + 1 }
         }
     }
 
@@ -312,6 +333,7 @@ class LibraryRepository(
                         trackIds = trackIds)
                     playlistCache.invalidateAll()
                     savedPlaylistIds.value += result.id
+                    playlistChanges.update { it + 1 }
                     result
                 }
             }

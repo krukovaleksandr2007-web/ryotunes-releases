@@ -1,9 +1,13 @@
 package org.spotube.spotube.modules.update
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import kotlinx.coroutines.CancellationException
@@ -19,6 +23,9 @@ import org.koin.compose.koinInject
 import org.spotube.spotube.AppBuildInfo
 import org.spotube.spotube.core.network.HttpClientFactory
 import org.spotube.spotube.modules.settings.SettingsRepository
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 private const val TEST_HOST = "http://127.0.0.1:39147"
 
@@ -55,7 +62,7 @@ internal class RyotunesUpdates(
     val update = MutableStateFlow<RyotunesUpdate?>(null)
     val feedback = MutableStateFlow<String?>(null)
 
-    init { if (configured) check(manual = false) }
+    private val foregroundGate = RyotunesForegroundCheckGate()
 
     fun dismiss() {
         dismissedTag = update.value?.tag
@@ -71,7 +78,7 @@ internal class RyotunesUpdates(
         running = scope.launch {
             if (manual) feedback.value = "Проверяю обновления…"
             try {
-                if (!manual && !settings.getCurrentSettings().autoCheckForUpdates) return@launch
+                if (!manual && (!settings.getCurrentSettings().autoCheckForUpdates || !foregroundGate.tryAcquire())) return@launch
                 val endpoint = if (sandbox) "$TEST_HOST/releases.json" else "https://api.github.com/repos/$channel/releases?per_page=20"
                 val root = if (sandbox) TEST_HOST else "https://github.com/$channel"
                 val releases = withTimeout(8_000) {
@@ -89,6 +96,31 @@ internal class RyotunesUpdates(
             } catch (_: Exception) {
                 if (manual) feedback.value = "Не удалось проверить обновления. Проверь подключение."
             }
+        }
+    }
+}
+
+// In-memory only: a fresh process always checks, quick resumes do not spam GitHub.
+internal class RyotunesForegroundCheckGate(
+    private val clock: TimeSource = TimeSource.Monotonic,
+) {
+    private var lastAttempt: TimeMark? = null
+
+    fun tryAcquire(): Boolean {
+        if (lastAttempt?.elapsedNow()?.let { it < 1.minutes } == true) return false
+        lastAttempt = clock.markNow()
+        return true
+    }
+}
+
+@Composable
+internal fun RyotunesStartupUpdateCheck(enabled: Boolean) {
+    if (!enabled) return
+    val service = koinInject<RyotunesUpdates>()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, service) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            service.check(manual = false)
         }
     }
 }
