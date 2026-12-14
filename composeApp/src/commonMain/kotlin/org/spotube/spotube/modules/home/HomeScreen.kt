@@ -1,0 +1,473 @@
+/*
+ * Copyright (C) 2026 Kingkor Roy Tirtho and Spotube Contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package org.spotube.spotube.modules.home
+
+
+import org.spotube.spotube.core.ui.theming.engine.AppComponents
+import org.spotube.spotube.core.ui.theming.engine.AppSlots
+import org.spotube.spotube.core.ui.theming.engine.AppState
+import org.spotube.spotube.core.ui.theming.engine.ScreensSlots
+import org.spotube.spotube.core.ui.theming.appBackground
+import org.spotube.spotube.core.ui.theming.AppIcon
+import org.spotube.millennium.composables.MillenniumIconButton
+import org.spotube.millennium.composables.MillenniumIconButtonStyle
+import org.spotube.millennium.composables.MillenniumButton
+import org.spotube.millennium.composables.MillenniumButtonStyle
+import org.spotube.millennium.theme.MillenniumTheme
+import androidx.compose.foundation.background
+import spotube.composeapp.generated.resources.ryo_today_title
+import spotube.composeapp.generated.resources.ryo_new_releases
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import org.spotube.spotube.PlatformType
+import org.spotube.spotube.getPlatform
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+
+import org.spotube.spotube.core.ui.theming.AppTheme
+import com.composeunstyled.Text
+import org.spotube.millennium.composables.MillenniumPullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.composeunstyled.currentWindowWidthBreakpoint
+import org.spotube.plugin_interfaces.plugin_apis.metadata.browse.MetadataBrowseGenre
+import org.spotube.plugin_interfaces.plugin_apis.metadata.browse.MetadataBrowseItem
+import org.spotube.plugin_interfaces.plugin_apis.metadata.browse.MetadataBrowseSection
+import org.spotube.spotube.core.ui.component.AlbumCard
+import org.spotube.spotube.core.ui.component.ApplicationMainBar
+import org.spotube.spotube.core.ui.component.ArtistCard
+import org.spotube.spotube.core.ui.component.ErrorDisplay
+import org.spotube.spotube.core.ui.component.PlaylistCard
+import org.spotube.spotube.core.ui.component.TrackCard
+import org.spotube.spotube.core.ui.component.UserCard
+import org.spotube.spotube.core.ui.component.FeaturedCarousel
+import org.spotube.spotube.core.ui.component.VerticalScrollbar
+import org.spotube.spotube.core.ui.component.dragScrollable
+import org.spotube.spotube.core.navigation.NavigationCommands
+import org.spotube.spotube.core.navigation.Routes
+import org.spotube.spotube.modules.shell.ConnectStatusBanner
+import org.spotube.spotube.resources.iconsax.IconsaxSoundTwotone
+import org.spotube.spotube.modules.shell.LocalAppShellBottomInset
+import org.spotube.spotube.resources.iconsax.Iconsax
+import org.spotube.spotube.resources.iconsax.IconsaxMirroringScreen
+import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.koinInject
+import spotube.composeapp.generated.resources.Res
+import spotube.composeapp.generated.resources.devices_title
+import spotube.composeapp.generated.resources.home_title_browse
+import spotube.composeapp.generated.resources.jam_screen_title
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import androidx.compose.runtime.rememberCoroutineScope
+import org.spotube.spotube.modules.plugin.PluginAbility
+import org.spotube.spotube.modules.plugin.PluginManager
+import org.spotube.spotube.modules.plugin.PluginManagerStates
+import org.spotube.spotube.modules.plugin.isBrowseCatalog
+import org.spotube.spotube.modules.search.TrackCatalog
+import org.spotube.millennium.adaptive.WindowBreakpoints
+import org.spotube.spotube.resources.iconsax.IconsaxMirrorScreenRegular
+
+@Composable
+fun HomeScreen(viewModel: HomeScreenViewModel) {
+    val navigationCommands = koinInject<NavigationCommands>()
+    // AppSidebar (which holds the Jam/Devices tabs) only appears at Expanded+; show the
+    // top-bar actions whenever the sidebar is absent so Medium-width screens don't lose them (#3273).
+    val isSmallScreen = currentWindowWidthBreakpoint() isBelow WindowBreakpoints.Expanded
+    val rawState by viewModel.uiState.collectAsStateWithLifecycle()
+    val pluginManager = koinInject<PluginManager>()
+    val graph by pluginManager.state.collectAsStateWithLifecycle()
+    val currentPlugin = (graph as? PluginManagerStates.Data)?.selectedPlugins?.get(PluginAbility.METADATA)
+    val currentCatalog = TrackCatalog.entries.firstOrNull { currentPlugin?.isBrowseCatalog(it) == true }
+    val scope = rememberCoroutineScope()
+    var requestedCatalog by remember { mutableStateOf<TrackCatalog?>(null) }
+    var selectingJob by remember { mutableStateOf<Job?>(null) }
+    val android = getPlatform().type == PlatformType.Android
+    val selectedCatalog = requestedCatalog ?: currentCatalog ?: TrackCatalog.YouTubeMusic
+    val matchesTab = requestedCatalog == null || requestedCatalog == currentCatalog
+    val state = if (android) homeStateForCatalog(rawState, currentPlugin?.id, matchesTab) else rawState
+
+    LaunchedEffect(currentCatalog, requestedCatalog) {
+        if (requestedCatalog != null && currentCatalog == requestedCatalog) requestedCatalog = null
+    }
+
+    fun selectCatalog(catalog: TrackCatalog) {
+        if (requestedCatalog == catalog || (requestedCatalog == null && currentCatalog == catalog)) return
+        selectingJob?.cancel()
+        requestedCatalog = catalog
+        selectingJob = scope.launch {
+            val result = try {
+                pluginManager.selectBrowseCatalog(catalog)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            if (result == null && requestedCatalog == catalog) {
+                requestedCatalog = null
+                navigationCommands.navigateTo(Routes.Plugins)
+            }
+        }
+    }
+    val waveStatus by viewModel.waveStatus.collectAsStateWithLifecycle()
+    val personalWave = org.koin.compose.koinInject<PersonalWave>()
+    val waveSettings by personalWave.settings.collectAsStateWithLifecycle()
+    val waveOnboarding by personalWave.chooseTastes.collectAsStateWithLifecycle()
+    var waveFiltersOpen by rememberSaveable { mutableStateOf(false) }
+    if (waveOnboarding) WaveOnboardingDialog(personalWave::finishOnboarding) {
+        personalWave.chooseTastes.value = false
+    }
+    if (waveFiltersOpen) WaveFiltersDialog(waveSettings, onApply = {
+        personalWave.applyFilters(it)
+        waveFiltersOpen = false
+    }, onClose = { waveFiltersOpen = false })
+    val mixVersion by viewModel.mixVersion.collectAsStateWithLifecycle()
+    val catalogAlbums = rememberHomeAlbumFeeds(mixVersion, enabled = android)
+    val listState = rememberLazyListState()
+    val wavePalette = rememberHomeWavePalette()
+
+    val selectedGenreId = when (val s = state) {
+        is HomeScreenState.Data -> s.selectedGenreId
+        else -> null
+    }
+
+    // Only reset scroll when the user switches genres; do not clobber restored scroll on back navigation.
+    var lastGenreId by rememberSaveable { mutableStateOf(selectedGenreId) }
+    LaunchedEffect(selectedGenreId) {
+        if (selectedGenreId != lastGenreId) {
+            lastGenreId = selectedGenreId
+            listState.scrollToItem(0)
+        }
+    }
+
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.layoutInfo }
+            .map { layoutInfo ->
+                val lastVisibleIndex = layoutInfo.visibleItemsInfo.lastOrNull()?.index
+                val totalItems = layoutInfo.totalItemsCount
+                Pair(lastVisibleIndex, totalItems)
+            }
+            .distinctUntilChanged()
+            .collect { (lastVisibleIndex, totalItems) ->
+                if (
+                    lastVisibleIndex != null &&
+                    totalItems > 0 &&
+                    lastVisibleIndex >= totalItems - 2
+                ) {
+                    viewModel.loadMoreData()
+                }
+            }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .appBackground()
+            .homeWaveBackdrop(wavePalette)
+    ) {
+        ApplicationMainBar(
+            backButton = false,
+            transparent = true,
+            title = {
+                if (isSmallScreen) {
+                    Text(
+                        "Ryotunes",
+                        style = AppTheme.typography.headlineLarge,
+                        color = AppTheme.colors.onSurface
+                    )
+                } else {
+                    Text(stringResource(Res.string.home_title_browse))
+                }
+
+            },
+            actions = {
+                if (isSmallScreen) {
+                    MillenniumIconButton(
+                        onClick = { navigationCommands.navigateTo(Routes.Devices) },
+                        style = MillenniumIconButtonStyle.Quiet
+                    ) {
+                        AppIcon(
+                            imageVector = Iconsax.IconsaxMirrorScreenRegular,
+                            contentDescription = stringResource(Res.string.devices_title)
+                        )
+                    }
+                    MillenniumIconButton(
+                        onClick = { navigationCommands.navigateTo(Routes.Jam) },
+                        style = MillenniumIconButtonStyle.Quiet
+                    ) {
+                        AppIcon(
+                            imageVector = Iconsax.IconsaxSoundTwotone,
+                            contentDescription = stringResource(Res.string.jam_screen_title)
+                        )
+                    }
+                }
+            })
+        if (isSmallScreen) {
+            ConnectStatusBanner(
+                onOpenRemote = { navigationCommands.navigateTo(Routes.RemoteControl) },
+                onOpenJam = { navigationCommands.navigateTo(Routes.Jam) }
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .weight(1f)
+        ) {
+            if (!isSmallScreen) {
+                HomeContent(
+                    listState = listState,
+                    state = state,
+                    onRetry = { viewModel.refresh() },
+                    catalogAlbums = catalogAlbums,
+                    selectedCatalog = selectedCatalog,
+                    onCatalogSelected = ::selectCatalog,
+                    waveStatus = waveStatus, wavePalette = wavePalette, onStartWave = viewModel::startWave,
+                    onWaveSettings = { waveFiltersOpen = true },
+                    onOpenLibrary = { navigationCommands.navigateTo(Routes.Library) },
+                        onGenreSelected = { viewModel.selectGenre(it) })
+            } else {
+                MillenniumPullToRefreshBox(
+                    isRefreshing = state is HomeScreenState.Loading,
+                    onRefresh = {
+                        viewModel.refresh()
+                    },
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    HomeContent(
+                        listState = listState,
+                        state = state,
+                        onRetry = { viewModel.refresh() },
+                        catalogAlbums = catalogAlbums,
+                        selectedCatalog = selectedCatalog,
+                        onCatalogSelected = ::selectCatalog,
+                    waveStatus = waveStatus, wavePalette = wavePalette, onStartWave = viewModel::startWave,
+                    onWaveSettings = { waveFiltersOpen = true },
+                    onOpenLibrary = { navigationCommands.navigateTo(Routes.Library) },
+                        onGenreSelected = { viewModel.selectGenre(it) })
+                }
+            }
+
+            VerticalScrollbar(
+                listState = listState,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeLoadingPlaceholder() {
+    // One static local shape: no thumbnail requests or shimmer animations while the network is busy.
+    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+        .height(126.dp).background(AppTheme.colors.onSurfaceVariant.copy(alpha = 0.08f),
+            androidx.compose.foundation.shape.RoundedCornerShape(14.dp)))
+}
+
+@Composable
+private fun HomeContent(
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    state: HomeScreenState,
+    catalogAlbums: HomeAlbumFeeds?,
+    selectedCatalog: TrackCatalog,
+    onCatalogSelected: (TrackCatalog) -> Unit,
+    onRetry: () -> Unit,
+    waveStatus: HomeScreenViewModel.WaveStatus,
+    wavePalette: HomeWavePalette,
+    onStartWave: () -> Unit,
+    onWaveSettings: () -> Unit,
+    onOpenLibrary: () -> Unit,
+    onGenreSelected: (String) -> Unit
+) {
+    val shellBottomInset = LocalAppShellBottomInset.current
+    val screen = AppComponents.slot(ScreensSlots.ScreenRoot)[AppState.Default]
+    val contentPadding = remember(shellBottomInset, screen) {
+        PaddingValues(top = screen.topPadding, bottom = screen.bottomPadding + shellBottomInset)
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = contentPadding,
+        verticalArrangement = Arrangement.spacedBy(screen.sectionSpacing)
+    ) {
+        item(key = "ryotunes-wave") { WaveCard(waveStatus, wavePalette, onStartWave, onWaveSettings, onOpenLibrary) }
+        if (catalogAlbums != null) item(key = "ryotunes-catalog-albums") {
+            HomeCatalogAlbums(catalogAlbums, selectedCatalog, onCatalogSelected)
+        }
+        when (state) {
+            is HomeScreenState.Loading -> item(key = "home-loading") {
+                HomeLoadingPlaceholder()
+            }
+
+            is HomeScreenState.Error -> {
+                item {
+                    ErrorDisplay(
+                        errorMessage = state.message,
+                        onRetry = onRetry
+                    )
+                }
+            }
+
+            is HomeScreenState.Data -> {
+                if (catalogAlbums == null && state.featuredItems.isNotEmpty()) {
+                    item {
+                        FeaturedCarousel(items = state.featuredItems)
+                    }
+                }
+
+                if (state.genres.isNotEmpty()) {
+                    item {
+                        GenreTabs(
+                            genres = state.genres,
+                            selectedGenreId = state.selectedGenreId,
+                            onGenreSelected = onGenreSelected
+                        )
+                    }
+                }
+
+                val currentSections = state.selectedGenreId?.let { state.browseSections[it] }
+
+                if (currentSections == null) {
+                    if (state.selectedGenreId != null) item(key = "home-section-loading") { HomeLoadingPlaceholder() }
+                } else {
+                    val newReleases = currentSections.firstOrNull {
+                        val t = it.title.lowercase()
+                        t.contains("new releases") || t.contains("новые релизы") || t.contains("новинки")
+                    }
+                    if (newReleases != null && newReleases.items.isNotEmpty()) item(key = "today-new-releases") {
+                        Text(stringResource(Res.string.ryo_today_title), modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            style = AppTheme.typography.headlineSmall)
+                        HomeSection(title = stringResource(Res.string.ryo_new_releases), items = newReleases.items)
+                    }
+                    items(currentSections.filter { it !== newReleases || newReleases?.items.isNullOrEmpty() }) { section ->
+                        HomeSection(
+                            title = section.title,
+                            subtitle = section.description,
+                            items = section.items
+                        )
+                    }
+                }
+
+                if (state is HomeScreenState.Data.LoadingMore) {
+                    item(key = "home-more-loading") { HomeLoadingPlaceholder() }
+                }
+            }
+        }
+
+    }
+}
+
+@Composable
+private fun HomeSection(
+    title: String,
+    subtitle: String? = null,
+    items: List<MetadataBrowseItem>,
+    modifier: Modifier = Modifier
+) {
+    val rowState = rememberLazyListState()
+    val header = AppComponents.slot(ScreensSlots.SectionHeader)[AppState.Default]
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(header.spacing)
+    ) {
+        if (!subtitle.isNullOrEmpty()) Text(
+            text = subtitle,
+            style = header.subtitleStyle,
+            modifier = Modifier.padding(horizontal = header.horizontalPadding)
+        )
+        Text(
+            text = title,
+            style = header.titleStyle,
+            modifier = Modifier.padding(horizontal = header.horizontalPadding).offset(y = header.titleOffset)
+        )
+
+        LazyRow(
+            state = rowState,
+            modifier = Modifier.dragScrollable(rowState),
+            contentPadding = PaddingValues(horizontal = header.horizontalPadding),
+            horizontalArrangement = Arrangement.spacedBy(header.itemSpacing),
+            verticalAlignment = Alignment.Top
+        ) {
+            items(items) { browseItem ->
+                when (browseItem) {
+                    is MetadataBrowseItem.Album -> AlbumCard(album = browseItem.data)
+                    is MetadataBrowseItem.Artist -> ArtistCard(artist = browseItem.data)
+                    is MetadataBrowseItem.Playlist -> PlaylistCard(playlist = browseItem.data)
+                    is MetadataBrowseItem.Track -> TrackCard(track = browseItem.data)
+                    is MetadataBrowseItem.User -> UserCard(user = browseItem.data)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GenreTabs(
+    genres: List<MetadataBrowseGenre>,
+    selectedGenreId: String?,
+    onGenreSelected: (String) -> Unit
+) {
+    val rowState = rememberLazyListState()
+
+    LazyRow(
+        state = rowState,
+        modifier = Modifier.dragScrollable(rowState),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        items(genres) { genre ->
+            MillenniumButton(
+                onClick = { onGenreSelected(genre.id) },
+                style = if (selectedGenreId == genre.id) {
+                    MillenniumButtonStyle.Primary
+                } else {
+                    MillenniumButtonStyle.Secondary
+                }
+            ) {
+                Text(genre.name)
+            }
+        }
+    }
+}
