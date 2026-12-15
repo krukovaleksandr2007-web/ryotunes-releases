@@ -1157,6 +1157,7 @@
 
     <!-- Downloads -->
     <string name="downloads_error_no_metadata">No track metadata</string>
+    <string name="downloads_error_file_missing">File not found: it was deleted or moved</string>
     <string name="downloads_error_stream_unresolved_short">Could not resolve stream URL</string>
     <string name="downloads_error_stream_unresolved">Could not resolve stream URL. Try playing the track first.</string>
     <string name="downloads_error_http">The server refused the download (HTTP %1$d)</string>

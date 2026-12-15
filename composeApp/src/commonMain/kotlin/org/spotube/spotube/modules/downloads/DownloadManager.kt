@@ -26,6 +26,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import co.touchlab.kermit.Logger
 import org.spotube.plugin_interfaces.plugin_apis.metadata.track.MetadataTrack
+import org.spotube.plugin_interfaces.plugin_apis.metadata.artist.MetadataArtist
 import org.spotube.spotube.core.paths.Paths
 import org.spotube.spotube.modules.library.local_tracks.media.LocalMediaLibraryCoordinator
 import org.spotube.spotube.modules.library.local_tracks.media.LocalTrackTags
@@ -188,9 +189,12 @@ class DownloadManager(
             } catch (_: Exception) {
                 emptyList()
             }
-            // Don't show records already confirmed missing or in the trash on startup.
             val restored = stored.map { it to readableDownload(it.localPath) }
-            downloadsMap.update { restored.filter { it.second != false }.map { it.first.toItem() }.associateBy { it.id } + it }
+            val missingMessage = getString(Res.string.downloads_error_file_missing)
+            downloadsMap.update { current ->
+                restored.map { (record, exists) -> record.toItem(exists, missingMessage) }
+                    .associateBy { it.id } + current
+            }
             val confirmed = restored.mapNotNull { (record, exists) ->
                 if (exists == true) record.trackId to (downloadAddedAt(record.id) ?: 0L) else null
             }.toMap()
@@ -240,7 +244,8 @@ class DownloadManager(
 
         val before = downloadsMap.getAndUpdate { map ->
             if (findTrackDownload(map.values, track.id)?.status in reservedDownloadStates) map
-            else map + (id to item)
+            // A new attempt replaces the "file not found" row of the same track instead of doubling it.
+            else map.filterValues { !(it.trackId == track.id && it.isMissingFile()) } + (id to item)
         }
         if (findTrackDownload(before.values, track.id)?.status in reservedDownloadStates) return
         val settings = settingsRepository.userSettings.value
@@ -289,7 +294,7 @@ class DownloadManager(
 
     fun clearCompleted() {
         downloadsMap.update { map ->
-            map.filter { it.value.status != DownloadStatus.Completed }
+            map.filter { it.value.status != DownloadStatus.Completed && !it.value.isMissingFile() }
         }
     }
 
@@ -315,6 +320,24 @@ class DownloadManager(
         return downloadsMap.value[id]?.status == DownloadStatus.Completed
     }
 
+    /**
+     * A readable local file for a completed download of [trackId], or null. Used before streaming, so a
+     * downloaded track plays without network from any list or queue. The file check runs on the IO
+     * dispatcher, only for tracks that have a completed download; a file that is gone is marked as
+     * missing right here and the caller falls back to streaming.
+     */
+    suspend fun readableLocalFile(trackId: String): String? {
+        val item = downloadsMap.value.values.firstOrNull {
+            it.trackId == trackId && it.status == DownloadStatus.Completed
+        } ?: return null
+        val path = item.localPath?.takeIf { it.isNotBlank() } ?: return null
+        return when (withContext(Dispatchers.IO) { readableDownload(path) }) {
+            true -> path
+            false -> { markMissingDownloads(listOf(item)); null }
+            null -> null // unknown (provider unavailable) is not proof of deletion
+        }
+    }
+
     private suspend fun removeMissingDownloads(snapshot: Collection<DownloadItem>) {
         val missing = withContext(Dispatchers.IO) {
             snapshot.filter { item ->
@@ -322,8 +345,14 @@ class DownloadManager(
                     (item.localPath.isNullOrBlank() || readableDownload(item.localPath) == false)
             }
         }
+        markMissingDownloads(missing)
+    }
+
+    private suspend fun markMissingDownloads(missing: Collection<DownloadItem>) {
         if (missing.isEmpty()) return
-        val before = downloadsMap.getAndUpdate { removeMissingCompletedEntries(it, missing) }
+        // Keep the retry row without altering likes or the library record.
+        val message = getString(Res.string.downloads_error_file_missing)
+        val before = downloadsMap.getAndUpdate { markMissingCompletedEntries(it, missing, message) }
         if (missing.any { before[it.id] == it }) {
             localMediaLibraryCoordinator.scheduleRefresh(reason = "filesystem_change")
         }
@@ -861,22 +890,60 @@ internal data class SavedDownloadRecord(
     val album: String?,
     val durationMs: Long,
     val localPath: String,
+    val missing: Boolean = false,
 ) {
-    fun toItem() = DownloadItem(
-        id = id, title = title, artists = artists, album = album,
-        status = DownloadStatus.Completed, progress = 1f, localPath = localPath,
-        trackId = trackId, durationMs = durationMs,
-    )
+    fun toItem(exists: Boolean? = null, message: String = ""): DownloadItem {
+        val item = DownloadItem(
+            id = id, title = title, artists = artists, album = album,
+            status = DownloadStatus.Completed, progress = 1f, localPath = localPath,
+            trackId = trackId, durationMs = durationMs,
+        )
+        return if (exists == false || exists == null && missing) item.asMissingFile(message) else item
+    }
 
     companion object {
         fun fromItem(item: DownloadItem): SavedDownloadRecord? {
-            if (item.status != DownloadStatus.Completed) return null
+            if (item.status != DownloadStatus.Completed && !item.isMissingFile()) return null
             val trackId = item.trackId?.takeIf { it.isNotBlank() } ?: return null
             val path = item.localPath?.takeIf { it.isNotBlank() } ?: return null
-            return SavedDownloadRecord(item.id, trackId, item.title, item.artists, item.album, item.durationMs, path)
+            return SavedDownloadRecord(
+                item.id, trackId, item.title, item.artists, item.album, item.durationMs, path, item.isMissingFile(),
+            )
         }
     }
 }
+
+/** A completed download whose file disappeared; shown as a failed row with Retry, never as "downloaded". */
+internal fun DownloadItem.isMissingFile(): Boolean = status is DownloadStatus.Failed && !localPath.isNullOrBlank()
+
+/** Restored records keep no catalogue object; rebuild just enough of it so "Retry" can download again. */
+private fun DownloadItem.restoredTrack(): MetadataTrack? {
+    val id = trackId?.takeIf { it.isNotBlank() } ?: return null
+    return MetadataTrack(
+        id = id, title = title, durationMs = durationMs, trackNumber = null, discNumber = null,
+        artists = artists.split(", ").filter { it.isNotBlank() }.map {
+            MetadataArtist.Basic(id = "", name = it, thumbnails = emptyList(), externalUri = null)
+        },
+        album = null, thumbnails = null, explicit = null, popularity = null, isrcCode = null, externalUri = null,
+    )
+}
+
+/**
+ * Completed entries whose file is gone become failed rows ([isMissingFile]) instead of vanishing or staying
+ * "downloaded". Same guard as [removeMissingCompletedEntries]: an entry retried or replaced meanwhile is kept.
+ */
+internal fun markMissingCompletedEntries(
+    current: Map<String, DownloadItem>,
+    missing: Collection<DownloadItem>,
+    message: String,
+): Map<String, DownloadItem> = current + missing.asSequence()
+    .filter { it.status == DownloadStatus.Completed && current[it.id] == it }
+    .associate { it.id to it.asMissingFile(message) }
+
+private fun DownloadItem.asMissingFile(message: String): DownloadItem = copy(
+    status = DownloadStatus.Failed(message), errorMessage = message, progress = 0f, downloadedBytes = 0L,
+    track = track ?: restoredTrack(),
+)
 
 /** Don't change an entry that was retried or replaced while its old file was checked. */
 internal fun removeMissingCompletedEntries(

@@ -68,6 +68,8 @@ import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 import spotube.composeapp.generated.resources.Res
 import spotube.composeapp.generated.resources.playlist_add_tracks_add
+import org.spotube.spotube.modules.home.rememberActiveCatalogAccent
+import androidx.compose.ui.graphics.Color
 import spotube.composeapp.generated.resources.playlist_add_tracks_added_content_description
 import spotube.composeapp.generated.resources.playlist_add_tracks_done
 import spotube.composeapp.generated.resources.playlist_add_tracks_hint
@@ -89,6 +91,7 @@ fun AddTracksToPlaylistDialog(
         parameters = { parametersOf(playlistId) }
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val catalogAccent = rememberActiveCatalogAccent()
     val dismiss = {
         viewModel.reset()
         onDismiss()
@@ -144,6 +147,7 @@ fun AddTracksToPlaylistDialog(
                                 track = result.track,
                                 isAdding = result.isAdding,
                                 isAdded = result.isAdded,
+                                accent = catalogAccent,
                                 onAdd = { viewModel.addTrack(result.track.id) })
                         }
                     }
@@ -187,6 +191,7 @@ private fun TrackSearchResultRow(
     track: MetadataTrack,
     isAdding: Boolean,
     isAdded: Boolean,
+    accent: Color?,
     onAdd: () -> Unit) {
     Row(
         modifier = Modifier
@@ -243,7 +248,9 @@ private fun TrackSearchResultRow(
                     onClick = onAdd,
                     loading = isAdding,
                     style = MillenniumButtonStyle.Secondary) {
-                    Text(stringResource(Res.string.playlist_add_tracks_add))
+                    // Spotify green / YouTube Music red; falls back to the theme colour without a known catalog.
+                    if (accent != null) Text(stringResource(Res.string.playlist_add_tracks_add), color = accent)
+                    else Text(stringResource(Res.string.playlist_add_tracks_add))
                 }
             }
         }

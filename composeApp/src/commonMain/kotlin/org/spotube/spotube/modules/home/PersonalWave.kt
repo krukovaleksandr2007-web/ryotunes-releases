@@ -121,10 +121,10 @@ internal class PersonalWave(
         val recent: List<org.spotube.spotube.modules.profile.ListeningEntry>,
     ) {
         private val likedIds = (spotify + local).map { it.id }.toSet()
-        private val knownSongs = (spotify + local).map { songKey(it.title, it.artists.map { a -> a.name }) }.toSet() +
-            recent.map { songKey(it.title, listOf(it.artist.substringBefore(", "))) }
+        private val knownSongs = (spotify + local).map { waveDedupeKey(it.title, it.artists.map { a -> a.name }) }.toSet() +
+            recent.map { waveDedupeKey(it.title, listOf(it.artist.substringBefore(", "))) }
         fun known(track: MetadataTrack): Boolean = track.id in likedIds ||
-            songKey(track.title, track.artists.map { it.name }) in knownSongs
+            waveDedupeKey(track.title, track.artists.map { it.name }) in knownSongs
         val affinity = waveArtistAffinity(
             spotify.flatMap { it.artists }.map { it.name },
             local.flatMap { it.artists }.map { it.name } + recent.filter { it.ms >= 30_000 }
@@ -148,12 +148,12 @@ internal class PersonalWave(
         val journalEntries = async { journal.snapshot().take(500) }
         val spotify = async {
             spotifyEntry()?.let { entry ->
-                limited(4_000) {
+                limited(2_500) {
                     plugins.withScope {
                         plugins.withPluginService(entry) {
                             val first = metadataTrackAPI.savedTracks(PaginationStrategy.Offset(0, 50))
                             val rest = first.nextPagination?.let { page ->
-                                limited(1_200) { metadataTrackAPI.savedTracks(page).items }.orEmpty()
+                                limited(900) { metadataTrackAPI.savedTracks(page).items }.orEmpty()
                             }.orEmpty()
                             (first.items + rest).distinctBy { it.id }
                         }
@@ -205,14 +205,21 @@ internal class PersonalWave(
                     else -> listOf("популярные треки новые релизы", "русские популярные песни")
                 }
                 // Rotate through the user's different seeds and mix in broader queries early.
-                val seedQueries = names.take(12).map { "$it $preferences".trim() }
-                val queries = ArrayDeque((seedQueries.take(2) + fallbackQueries + seedQueries.drop(2))
+                // "More new" (low familiar share): do not search for the liked artists themselves first.
+                // Related artists and broad queries come first; known artists only when those run dry.
+                val discoveryMode = filters.familiar <= 30
+                val hasSpotify = taste.reachedSpotify && spotifyEntry() != null
+                val seedQueries = names.take(12).map {
+                    (if (discoveryMode && !hasSpotify) "похожие на $it $preferences" else "$it $preferences").trim()
+                }
+                val queries = ArrayDeque((if (discoveryMode) fallbackQueries + seedQueries
+                    else seedQueries.take(2) + fallbackQueries + seedQueries.drop(2))
                     .map(String::trim).filter(String::isNotEmpty).distinct())
                 val remoteIds = taste.spotify
                     .distinctBy { waveArtistKey(it.artists.firstOrNull()?.name.orEmpty()) }
                     .map { it.id }.take(5)
                 val recentIds = taste.recent.take(10).map {
-                    songKey(it.title, listOf(it.artist.substringBefore(", ")))
+                    waveDedupeKey(it.title, listOf(it.artist.substringBefore(", ")))
                 }.toSet()
                 fun accepts(track: MetadataTrack) = !settings.value.blocks(track.title, track.artists.map { it.name }) &&
                     (!filters.recentOnly || isRecentWaveRelease(track.album?.releaseDate, today))
@@ -225,7 +232,7 @@ internal class PersonalWave(
                 var spotifyAvailable = taste.reachedSpotify
                 if (spotifyAvailable && spotify != null) {
                     val field = preferences.isNotBlank()
-                    val firstQuery = (if (field) listOfNotNull(names.firstOrNull(), preferences).joinToString(" ")
+                    val firstQuery = (if (field) listOfNotNull(names.firstOrNull().takeUnless { discoveryMode }, preferences).joinToString(" ")
                         else names.firstOrNull()).orEmpty().ifBlank { "популярная музыка" }
                     val remote = limited(3_500) {
                         plugins.withScope {
@@ -262,7 +269,7 @@ internal class PersonalWave(
                         related.map { it.name }.filter(String::isNotBlank).distinctBy(::waveArtistKey).take(2)
                             .forEach { name ->
                                 val next = "$name $preferences".trim()
-                                if (searched.add(next)) queries.addLast(next)
+                                if (searched.add(next)) { if (discoveryMode) queries.addFirst(next) else queries.addLast(next) }
                             }
                     }
                     val query = queries.removeFirstOrNull() ?: return
@@ -286,20 +293,27 @@ internal class PersonalWave(
                 suspend fun next(): QueueEntry.StreamingTrack? {
                     repeat(10) {
                         if (plugins.selectedAudioPlugin.value !== audio) return null
+                        fun affinityOf(t: MetadataTrack) =
+                            t.artists.maxOfOrNull { taste.affinity[waveArtistKey(it.name)] ?: 0.0 } ?: 0.0
                         fun pick(allowDenseFallback: Boolean): MetadataTrack? {
                             val ratio = settings.value.familiar
                             val familiarDue = ratio * (total + 1) >= (familiar + 1) * 100
                             val pool = if (familiarDue && preferences.isBlank())
                                 (candidates + familiarReserve.filter { it.id !in tried }).distinctBy { it.id } else candidates
                             val rest = pool.filter { t ->
-                                val key = songKey(t.title, t.artists.map { it.name })
+                                val key = waveDedupeKey(t.title, t.artists.map { it.name })
                                 accepts(t) && key !in used && key !in recentIds
-                            }.sortedByDescending { track ->
-                                track.artists.maxOfOrNull { taste.affinity[waveArtistKey(it.name)] ?: 0.0 } ?: 0.0
                             }
-                            return nextWaveCandidate(rest, taste::known, ratio, familiar, total,
+                            val ordered = orderWaveCandidates(rest, ratio, ::affinityOf)
+                            fun choose(items: List<MetadataTrack>, dense: Boolean) = nextWaveCandidate(
+                                items, taste::known, ratio, familiar, total,
                                 recentArtists.lastOrNull(), { it.artists.firstOrNull()?.name.orEmpty() },
-                                recentArtists = recentArtists.toList(), allowDenseFallback = allowDenseFallback)
+                                recentArtists = recentArtists.toList(), allowDenseFallback = dense)
+                            // "More new": an artist the person has never liked or played comes first. A known
+                            // artist's unheard song is taken only when no new artist fits, or in a familiar slot.
+                            if (ratio <= 30 && !familiarDue)
+                                choose(ordered.filter { affinityOf(it) == 0.0 }, false)?.let { return it }
+                            return choose(ordered, allowDenseFallback)
                         }
                         // A pool full of one singer is not ready. Look elsewhere before repeating.
                         val track = pick(false) ?: run {
@@ -311,7 +325,7 @@ internal class PersonalWave(
                         tried.add(track.id)
                         val (hint, version) = hints.remove(track.id) ?: findRecording(audio, track) ?: return@repeat
                         if (!accepts(track) || !videos.add(hint.id)) return@repeat
-                        val key = songKey(track.title, track.artists.map { it.name })
+                        val key = waveDedupeKey(track.title, track.artists.map { it.name })
                         if (!used.add(key)) return@repeat
                         // Prefer the actual catalogue ID for likes and playlist actions.
                         if (sources.getTrackSource(track, audio.pluginId)?.id != hint.id) {

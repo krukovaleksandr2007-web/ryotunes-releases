@@ -6,6 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 
 class PersonalWaveRulesTest {
@@ -104,5 +105,27 @@ class PersonalWaveRulesTest {
             nextWaveCandidate(tracks, { false }, 0, 0, 0, null, { it.second }, Random(seed))!!.second
         }.toSet()
         assertEquals(setOf("Дора", "Монеточка", "Гречка"), artists)
+    }
+    @Test fun liveRemixAndRemasterAreTheSameSongForDuplicates() {
+        val base = waveDedupeKey("Знаешь ли ты", listOf("Мумий Тролль"))
+        assertEquals(base, waveDedupeKey("Знаешь ли ты (Live)", listOf("Мумий Тролль")))
+        assertEquals(base, waveDedupeKey("Знаешь ли ты - Remastered 2011", listOf("Мумий Тролль")))
+        assertEquals(base, waveDedupeKey("Знаешь ли ты [Official Video]", listOf("Мумий Тролль")))
+        assertEquals(base, waveDedupeKey("Знаешь ли ты (feat. Кто-то)", listOf("Мумий Тролль")))
+        assertNotEquals(base, waveDedupeKey("Другая песня", listOf("Мумий Тролль")))
+        // The artist before a dash is not a "version" tail.
+        assertNotEquals(waveDedupeKey("Queen - Live and Let Die", listOf("Queen")), waveDedupeKey("Queen", listOf("Queen")))
+    }
+
+    @Test fun tributeAndCoverUploadsAreRejected() {
+        assertTrue(isWaveCover("Song (Cover)"))
+        assertTrue(isWaveCover("Song - Tribute to Someone"))
+        assertFalse(isWaveCover("Song (Live)"))
+    }
+
+    @Test fun moreNewPutsUnknownArtistsFirstAndOtherMixesKeepFavouritesFirst() {
+        val affinity = mapOf("fav" to 0.5, "new" to 0.0)
+        assertEquals(listOf("new", "fav"), orderWaveCandidates(listOf("fav", "new"), 20) { affinity.getValue(it) })
+        assertEquals(listOf("fav", "new"), orderWaveCandidates(listOf("new", "fav"), 50) { affinity.getValue(it) })
     }
 }

@@ -45,4 +45,37 @@ class DownloadAvailabilityTest {
         assertEquals(DownloadStatus.Completed, restored?.status)
         assertEquals(null, SavedDownloadRecord.fromItem(original.copy(status = DownloadStatus.Queued)))
     }
+    @Test
+    fun missingFileBecomesAFailedRowWithRetryNotADownloadedStatus() {
+        val done = DownloadItem("one", "Song", "A, B", null, DownloadStatus.Completed,
+            localPath = "/music/song.mp3", trackId = "t1", durationMs = 90_000L)
+        val other = done.copy(id = "two", trackId = "t2", localPath = "/music/other.mp3")
+        val marked = markMissingCompletedEntries(mapOf(done.id to done, other.id to other), listOf(done), "gone")
+        val row = marked.getValue("one")
+        assertEquals(DownloadStatus.Failed("gone"), row.status)
+        assertTrue(row.isMissingFile())
+        assertEquals("t1", row.track?.id)
+        assertEquals(listOf("A", "B"), row.track?.artists?.map { it.name })
+        assertEquals(other, marked["two"]) // other downloads are untouched
+        assertEquals(DownloadRowAction.Retry, downloadsUiState(listOf(row)).items.single().action)
+        assertTrue(downloadsUiState(listOf(row)).canClearCompleted)
+    }
+
+    @Test
+    fun missingDownloadStaysRetryableAfterRestartAndRecoversIfFileReturns() {
+        val record = SavedDownloadRecord("one", "t1", "Song", "A", null, 90_000L, "/music/song.mp3")
+        val missing = record.toItem(false, "gone")
+        assertTrue(missing.isMissingFile())
+        val saved = requireNotNull(SavedDownloadRecord.fromItem(missing))
+        assertTrue(saved.toItem(null, "gone").isMissingFile())
+        assertEquals(DownloadStatus.Completed, saved.toItem(true, "gone").status)
+    }
+
+    @Test
+    fun anEntryRetriedMeanwhileIsNotMarkedMissing() {
+        val old = DownloadItem("one", "Song", "A", null, DownloadStatus.Completed, localPath = "/m/s.mp3", trackId = "t1")
+        val retried = old.copy(status = DownloadStatus.Queued, localPath = null)
+        val items = mapOf(retried.id to retried)
+        assertEquals(items, markMissingCompletedEntries(items, listOf(old), "gone"))
+    }
 }

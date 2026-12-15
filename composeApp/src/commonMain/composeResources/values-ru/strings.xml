@@ -681,6 +681,7 @@
 
     <!-- Downloads -->
     <string name="downloads_error_no_metadata">Нет метаданных трека</string>
+    <string name="downloads_error_file_missing">Файл не найден: удалён или перемещён</string>
     <string name="downloads_error_stream_unresolved_short">Не удалось получить URL потока</string>
     <string name="downloads_error_stream_unresolved">Не удалось получить URL потока. Сначала попробуйте воспроизвести трек.</string>
 

@@ -556,7 +556,15 @@ class DeviceAudioPlayerQueue(
     private suspend fun QueueEntry.toMediaItem(port: Int? = null): MediaItem? {
         return when (this) {
             is QueueEntry.StreamingTrack -> {
-                val resolvedUrl = url.ifBlank { buildStreamingUrl(track.id, protocol, port) }
+                // A track that is already downloaded plays from its file, with no network, from any list.
+                val offlineFile = if (url.isBlank()) try {
+                    get<org.spotube.spotube.modules.downloads.DownloadManager>().readableLocalFile(track.id)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                } else null
+                val resolvedUrl = offlineFile ?: url.ifBlank { buildStreamingUrl(track.id, protocol, port) }
                 if (resolvedUrl.isBlank()) return null
                 MediaItem(
                     title = track.title,
@@ -565,7 +573,7 @@ class DeviceAudioPlayerQueue(
                     duration = track.durationMs.milliseconds,
                     coverURL = artworkUrl.orEmpty(),
                     url = resolvedUrl,
-                    protocol = protocol)
+                    protocol = if (offlineFile != null) StreamProtocol.PROGRESSIVE else protocol)
             }
 
             is QueueEntry.LocalTrack -> {

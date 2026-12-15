@@ -69,7 +69,7 @@ internal fun downloadsUiState(items: List<DownloadItem>, folder: String = ""): D
         },
         activeCount = items.count { it.status == DownloadStatus.Downloading || it.status == DownloadStatus.Queued },
         completedCount = completedCount,
-        canClearCompleted = completedCount > 0,
+        canClearCompleted = completedCount > 0 || items.any { it.isMissingFile() },
         folder = folder
     )
 }

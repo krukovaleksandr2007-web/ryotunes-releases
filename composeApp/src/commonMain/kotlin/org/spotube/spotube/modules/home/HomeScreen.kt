@@ -173,14 +173,9 @@ fun HomeScreen(viewModel: HomeScreenViewModel) {
     }, onClose = { waveFiltersOpen = false })
     val mixVersion by viewModel.mixVersion.collectAsStateWithLifecycle()
     val catalogAlbums = rememberHomeAlbumFeeds(mixVersion, enabled = android)
-    val spotifyScroll = rememberLazyListState()
-    val youtubeScroll = rememberLazyListState()
-    val otherScroll = rememberLazyListState()
-    val listState = when {
-        !android || desiredProvider?.isBrowseCatalog(selectedCatalog) != true -> otherScroll
-        selectedCatalog == TrackCatalog.Spotify -> spotifyScroll
-        else -> youtubeScroll
-    }
+    // The Wave and catalog picker belong to one page; only the carousel has per-catalog scroll.
+    // Replacing the whole list state when the source changes jumps the picker under the user's finger.
+    val listState = rememberLazyListState()
     val wavePalette = rememberHomeWavePalette()
 
     val selectedGenreId = when (val s = state) {
@@ -355,7 +350,10 @@ private fun HomeContent(
         }
         when (state) {
             is HomeScreenState.Loading -> item(key = "home-loading") {
-                HomeLoadingPlaceholder()
+                if (catalogAlbums != null) {
+                    // Keep the bottom of the shared header from snapping down during a cold load.
+                    Box(Modifier.fillParentMaxHeight()) { HomeLoadingPlaceholder() }
+                } else HomeLoadingPlaceholder()
             }
 
             is HomeScreenState.Error -> {
@@ -387,7 +385,11 @@ private fun HomeContent(
                 val currentSections = state.selectedGenreId?.let { state.browseSections[it] }
 
                 if (currentSections == null) {
-                    if (state.selectedGenreId != null) item(key = "home-section-loading") { HomeLoadingPlaceholder() }
+                    if (state.selectedGenreId != null) item(key = "home-section-loading") {
+                        if (catalogAlbums != null) {
+                            Box(Modifier.fillParentMaxHeight()) { HomeLoadingPlaceholder() }
+                        } else HomeLoadingPlaceholder()
+                    }
                 } else {
                     val newReleases = currentSections.firstOrNull {
                         val t = it.title.lowercase()

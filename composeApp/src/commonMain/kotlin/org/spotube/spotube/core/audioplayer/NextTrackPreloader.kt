@@ -75,6 +75,8 @@ class NextTrackPreloader(
                 if (state != PlayerState.PLAYING) return@combine null
                 val index = naturalNextIndex(playlist, current, loop) ?: return@combine null
                 val next = playlist.getOrNull(index) ?: return@combine null
+                // A downloaded track plays from its file: nothing to resolve over the network.
+                if (!next.url.startsWith("http")) return@combine null
                 val entry = entriesByMediaUrl(playlist, entries)[next.url] as? QueueEntry.StreamingTrack
                     ?: return@combine null
                 entry.track

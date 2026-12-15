@@ -33,7 +33,7 @@ internal fun isRecentWaveRelease(date: String?, today: LocalDate): Boolean {
 private val nonWords = Regex("[^\\p{L}\\p{N}]+")
 internal fun waveKey(value: String) = value.lowercase().replace('ё', 'е').replace(nonWords, " ").trim()
 private val videoExtras = Regex("""[\[(](?:official (?:music )?(?:video|audio)|lyrics?|премьера клипа|клип)[^\])]*[\])]""", RegexOption.IGNORE_CASE)
-private val cover = Regex("""(?:\bcover\b|(?:^|\W)кавер(?:$|\W))""", RegexOption.IGNORE_CASE)
+private val cover = Regex("""(?:\bcover\b|\btribute\b|(?:^|\W)кавер(?:$|\W))""", RegexOption.IGNORE_CASE)
 private val versionRules = listOf(
     "Концертная версия" to Regex("""\blive\b|концерт|выступление""", RegexOption.IGNORE_CASE),
     "Ремикс" to Regex("""\bremix\b|ремикс|mashup""", RegexOption.IGNORE_CASE),
@@ -75,6 +75,42 @@ internal fun matchWaveRecording(title: String, artists: List<String>, candidate:
     val alternate = versionRules.firstOrNull { (_, rule) -> rule.containsMatchIn(extra) }?.first
     return WaveMatch(if (alternate == null) 100 else 60, alternate)
 }
+
+private val versionWords = listOf(
+    "live", "remix", "ремикс", "acoustic", "акустик", "sped up", "speed up", "slowed", "nightcore", "instrumental",
+    "инструментал", "karaoke", "караоке", "remaster", "remastered", "ремастер", "demo", "демо", "version", "версия", "edit",
+    "radio", "extended", "mashup", "feat", "ft", "prod", "official", "lyrics", "lyric", "клип", "audio", "video",
+    "ost", "из фильма", "концерт", "выступление",
+)
+private val bracketGroup = Regex("""[\[(][^\])]*[\])]""")
+private fun hasVersionWord(text: String): Boolean {
+    val padded = " " + waveKey(text) + " "
+    return versionWords.any { padded.contains(" $it ") }
+}
+
+/**
+ * Identity of a song for removing duplicates: unlike [songKey] it also ignores live / remix / remaster /
+ * acoustic / feat. tags in brackets and after a dash, so "Song", "Song (Live)" and "Song - Remastered 2011"
+ * are one song. [songKey] stays as it was: hidden songs are stored with it.
+ */
+internal fun waveDedupeKey(title: String, artists: List<String>): String {
+    var clean = title.replace(bracketGroup) { if (hasVersionWord(it.value)) "" else it.value }
+    for (dash in listOf(" - ", " – ", " — ")) {
+        val at = clean.lastIndexOf(dash)
+        if (at <= 0 || !hasVersionWord(clean.substring(at + dash.length))) continue
+        // "Artist - Live and Let Die": the part before the dash is the artist, not the song.
+        if (waveKey(clean.substring(0, at)) == waveArtistKey(artists.firstOrNull().orEmpty())) continue
+        clean = clean.substring(0, at)
+    }
+    return songKey(clean, artists)
+}
+
+/**
+ * Order of candidates before picking. A mostly-new mix (low familiar share) puts artists the person has not
+ * liked or played first; the other mixes keep favourite artists first.
+ */
+internal fun <T> orderWaveCandidates(items: List<T>, ratio: Int, affinity: (T) -> Double): List<T> =
+    if (ratio <= 30) items.sortedBy(affinity) else items.sortedByDescending(affinity)
 
 internal fun isWaveCover(title: String) = cover.containsMatchIn(title)
 
