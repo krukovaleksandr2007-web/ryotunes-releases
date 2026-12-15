@@ -155,3 +155,18 @@ internal fun <T> nextWaveCandidate(
     }
     return eligible.randomOrNull(random)
 }
+
+
+internal enum class WaveProvider { SPOTIFY, YOUTUBE }
+
+private val spotifySeedId = Regex("[A-Za-z0-9]{22}")
+private val youtubeSeedId = Regex("[A-Za-z0-9_-]{11}")
+
+/** Never send a track identifier from one catalog to the other catalog's radio endpoint. */
+internal fun waveProviderTrackId(source: WaveProvider, id: String): String? =
+    id.takeIf { (if (source == WaveProvider.SPOTIFY) spotifySeedId else youtubeSeedId).matches(it) }
+
+/** Alternate based on the track actually queued; if one catalog is empty, the other stays available. */
+internal fun waveProviderOrder(last: WaveProvider?): List<WaveProvider> =
+    if (last == WaveProvider.SPOTIFY) listOf(WaveProvider.YOUTUBE, WaveProvider.SPOTIFY)
+    else listOf(WaveProvider.SPOTIFY, WaveProvider.YOUTUBE)

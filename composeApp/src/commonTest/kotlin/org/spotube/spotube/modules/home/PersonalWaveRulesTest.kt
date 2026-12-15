@@ -128,4 +128,21 @@ class PersonalWaveRulesTest {
         assertEquals(listOf("new", "fav"), orderWaveCandidates(listOf("fav", "new"), 20) { affinity.getValue(it) })
         assertEquals(listOf("fav", "new"), orderWaveCandidates(listOf("new", "fav"), 50) { affinity.getValue(it) })
     }
+
+    @Test fun recommendationMixAlternatesAndKeepsAProviderFallback() {
+        assertEquals(listOf(WaveProvider.SPOTIFY, WaveProvider.YOUTUBE), waveProviderOrder(null))
+        assertEquals(listOf(WaveProvider.YOUTUBE, WaveProvider.SPOTIFY), waveProviderOrder(WaveProvider.SPOTIFY))
+        assertEquals(listOf(WaveProvider.SPOTIFY, WaveProvider.YOUTUBE), waveProviderOrder(WaveProvider.YOUTUBE))
+        assertEquals(WaveProvider.SPOTIFY, waveProviderOrder(WaveProvider.SPOTIFY).first { it == WaveProvider.SPOTIFY })
+    }
+
+    @Test fun providerRadioNeverGetsAnIdFromTheOtherCatalog() {
+        val spotify = "0123456789ABCDEFGHIJKL"
+        val youtube = "aBcd_12-xYZ"
+        assertEquals(spotify, waveProviderTrackId(WaveProvider.SPOTIFY, spotify))
+        assertEquals(youtube, waveProviderTrackId(WaveProvider.YOUTUBE, youtube))
+        assertNull(waveProviderTrackId(WaveProvider.SPOTIFY, youtube))
+        assertNull(waveProviderTrackId(WaveProvider.YOUTUBE, spotify))
+        assertNull(waveProviderTrackId(WaveProvider.YOUTUBE, "wave-synthetic-id"))
+    }
 }
