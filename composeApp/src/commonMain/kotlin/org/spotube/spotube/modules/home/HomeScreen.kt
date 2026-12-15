@@ -62,6 +62,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -115,6 +118,7 @@ fun HomeScreen(viewModel: HomeScreenViewModel) {
     // top-bar actions whenever the sidebar is absent so Medium-width screens don't lose them (#3273).
     val isSmallScreen = currentWindowWidthBreakpoint() isBelow WindowBreakpoints.Expanded
     val rawState by viewModel.uiState.collectAsStateWithLifecycle()
+    val savedScreens by viewModel.catalogScreens.collectAsStateWithLifecycle()
     val pluginManager = koinInject<PluginManager>()
     val graph by pluginManager.state.collectAsStateWithLifecycle()
     val currentPlugin = (graph as? PluginManagerStates.Data)?.selectedPlugins?.get(PluginAbility.METADATA)
@@ -125,7 +129,13 @@ fun HomeScreen(viewModel: HomeScreenViewModel) {
     val android = getPlatform().type == PlatformType.Android
     val selectedCatalog = requestedCatalog ?: currentCatalog ?: TrackCatalog.YouTubeMusic
     val matchesTab = requestedCatalog == null || requestedCatalog == currentCatalog
-    val state = if (android) homeStateForCatalog(rawState, currentPlugin?.id, matchesTab) else rawState
+    val desiredProvider = if (requestedCatalog == null) currentPlugin else {
+        (graph as? PluginManagerStates.Data)?.plugins?.firstOrNull { it.isBrowseCatalog(selectedCatalog) }
+    }
+    val desiredId = desiredProvider?.id
+    val activeService by pluginManager.selectedMetadataPlugin.collectAsStateWithLifecycle()
+    val catalogReady = !android || (desiredId != null && activeService?.pluginId == desiredId && matchesTab)
+    val state = if (android) homeStateForCatalog(rawState, desiredId, matchesTab, savedScreens[desiredId]) else rawState
 
     LaunchedEffect(currentCatalog, requestedCatalog) {
         if (requestedCatalog != null && currentCatalog == requestedCatalog) requestedCatalog = null
@@ -163,7 +173,14 @@ fun HomeScreen(viewModel: HomeScreenViewModel) {
     }, onClose = { waveFiltersOpen = false })
     val mixVersion by viewModel.mixVersion.collectAsStateWithLifecycle()
     val catalogAlbums = rememberHomeAlbumFeeds(mixVersion, enabled = android)
-    val listState = rememberLazyListState()
+    val spotifyScroll = rememberLazyListState()
+    val youtubeScroll = rememberLazyListState()
+    val otherScroll = rememberLazyListState()
+    val listState = when {
+        !android || desiredProvider?.isBrowseCatalog(selectedCatalog) != true -> otherScroll
+        selectedCatalog == TrackCatalog.Spotify -> spotifyScroll
+        else -> youtubeScroll
+    }
     val wavePalette = rememberHomeWavePalette()
 
     val selectedGenreId = when (val s = state) {
@@ -171,16 +188,14 @@ fun HomeScreen(viewModel: HomeScreenViewModel) {
         else -> null
     }
 
-    // Only reset scroll when the user switches genres; do not clobber restored scroll on back navigation.
-    var lastGenreId by rememberSaveable { mutableStateOf(selectedGenreId) }
-    LaunchedEffect(selectedGenreId) {
-        if (selectedGenreId != lastGenreId) {
-            lastGenreId = selectedGenreId
-            listState.scrollToItem(0)
-        }
+    fun selectGenre(genreId: String) {
+        if (!catalogReady || genreId == selectedGenreId) return
+        viewModel.selectGenre(genreId)
+        scope.launch { listState.scrollToItem(0) }
     }
 
-    LaunchedEffect(listState) {
+    LaunchedEffect(listState, catalogReady, desiredId, selectedGenreId) {
+        if (!catalogReady) return@LaunchedEffect
         snapshotFlow { listState.layoutInfo }
             .map { layoutInfo ->
                 val lastVisibleIndex = layoutInfo.visibleItemsInfo.lastOrNull()?.index
@@ -194,7 +209,7 @@ fun HomeScreen(viewModel: HomeScreenViewModel) {
                     totalItems > 0 &&
                     lastVisibleIndex >= totalItems - 2
                 ) {
-                    viewModel.loadMoreData()
+                    viewModel.loadMoreData(if (android) desiredId else null)
                 }
             }
     }
@@ -261,10 +276,11 @@ fun HomeScreen(viewModel: HomeScreenViewModel) {
                     catalogAlbums = catalogAlbums,
                     selectedCatalog = selectedCatalog,
                     onCatalogSelected = ::selectCatalog,
+                    catalogReady = catalogReady,
                     waveStatus = waveStatus, wavePalette = wavePalette, onStartWave = viewModel::startWave,
                     onWaveSettings = { waveFiltersOpen = true },
                     onOpenLibrary = { navigationCommands.navigateTo(Routes.Library) },
-                        onGenreSelected = { viewModel.selectGenre(it) })
+                        onGenreSelected = ::selectGenre)
             } else {
                 MillenniumPullToRefreshBox(
                     isRefreshing = state is HomeScreenState.Loading,
@@ -280,10 +296,11 @@ fun HomeScreen(viewModel: HomeScreenViewModel) {
                         catalogAlbums = catalogAlbums,
                         selectedCatalog = selectedCatalog,
                         onCatalogSelected = ::selectCatalog,
+                    catalogReady = catalogReady,
                     waveStatus = waveStatus, wavePalette = wavePalette, onStartWave = viewModel::startWave,
                     onWaveSettings = { waveFiltersOpen = true },
                     onOpenLibrary = { navigationCommands.navigateTo(Routes.Library) },
-                        onGenreSelected = { viewModel.selectGenre(it) })
+                        onGenreSelected = ::selectGenre)
                 }
             }
 
@@ -311,6 +328,7 @@ private fun HomeContent(
     catalogAlbums: HomeAlbumFeeds?,
     selectedCatalog: TrackCatalog,
     onCatalogSelected: (TrackCatalog) -> Unit,
+    catalogReady: Boolean,
     onRetry: () -> Unit,
     waveStatus: HomeScreenViewModel.WaveStatus,
     wavePalette: HomeWavePalette,
@@ -378,13 +396,13 @@ private fun HomeContent(
                     if (newReleases != null && newReleases.items.isNotEmpty()) item(key = "today-new-releases") {
                         Text(stringResource(Res.string.ryo_today_title), modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                             style = AppTheme.typography.headlineSmall)
-                        HomeSection(title = stringResource(Res.string.ryo_new_releases), items = newReleases.items)
+                        HomeSection(title = stringResource(Res.string.ryo_new_releases), items = newReleases.items, enabled = catalogReady)
                     }
                     items(currentSections.filter { it !== newReleases || newReleases?.items.isNullOrEmpty() }) { section ->
                         HomeSection(
                             title = section.title,
                             subtitle = section.description,
-                            items = section.items
+                            items = section.items, enabled = catalogReady
                         )
                     }
                 }
@@ -403,7 +421,8 @@ private fun HomeSection(
     title: String,
     subtitle: String? = null,
     items: List<MetadataBrowseItem>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val rowState = rememberLazyListState()
     val header = AppComponents.slot(ScreensSlots.SectionHeader)[AppState.Default]
@@ -431,12 +450,19 @@ private fun HomeSection(
             verticalAlignment = Alignment.Top
         ) {
             items(items) { browseItem ->
+                val guard = if (enabled) Modifier else Modifier.clearAndSetSemantics {}.pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                        }
+                    }
+                }
                 when (browseItem) {
-                    is MetadataBrowseItem.Album -> AlbumCard(album = browseItem.data)
-                    is MetadataBrowseItem.Artist -> ArtistCard(artist = browseItem.data)
-                    is MetadataBrowseItem.Playlist -> PlaylistCard(playlist = browseItem.data)
-                    is MetadataBrowseItem.Track -> TrackCard(track = browseItem.data)
-                    is MetadataBrowseItem.User -> UserCard(user = browseItem.data)
+                    is MetadataBrowseItem.Album -> AlbumCard(album = browseItem.data, modifier = guard)
+                    is MetadataBrowseItem.Artist -> ArtistCard(artist = browseItem.data, modifier = guard)
+                    is MetadataBrowseItem.Playlist -> PlaylistCard(playlist = browseItem.data, modifier = guard)
+                    is MetadataBrowseItem.Track -> TrackCard(track = browseItem.data, modifier = guard)
+                    is MetadataBrowseItem.User -> UserCard(user = browseItem.data, modifier = guard)
                 }
             }
         }

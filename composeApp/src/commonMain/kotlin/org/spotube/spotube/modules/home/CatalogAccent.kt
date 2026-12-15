@@ -1,6 +1,10 @@
 package org.spotube.spotube.modules.home
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
@@ -32,3 +36,9 @@ internal fun rememberActiveCatalogAccent(): Color? {
     val accent by flow.collectAsStateWithLifecycle(initialValue = null)
     return accent
 }
+
+internal fun Modifier.catalogAddFill(accent: Color?): Modifier =
+    if (accent == null) this else clip(CircleShape).background(accent)
+
+internal val Color.catalogButtonForeground: Color
+    get() = if (this == TrackCatalog.Spotify.catalogAccent) Color.Black else Color.White

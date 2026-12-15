@@ -31,12 +31,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeScreenRepository(
@@ -47,14 +41,14 @@ class HomeScreenRepository(
     val plugin
         get() = pluginManager.selectedMetadataPlugin.value
 
-    private val featuredItemCache = Cache.Builder<String, List<MetadataBrowseItem>>().build()
-    private val genresCache = Cache.Builder<String, List<MetadataBrowseGenre>>().build()
+    private val featuredItemCache = Cache.Builder<String, List<MetadataBrowseItem>>().maximumCacheSize(8).build()
+    private val genresCache = Cache.Builder<String, List<MetadataBrowseGenre>>().maximumCacheSize(8).build()
     private val browseItemCache =
         Cache.Builder<Triple<String, String, PaginationStrategy>, PaginationResult<MetadataBrowseSection>>()
-            .build()
+            .maximumCacheSize(48).build()
     private val sublistItemCache =
-        Cache.Builder<Pair<String, PaginationStrategy>, PaginationResult<MetadataBrowseItem>>()
-            .build()
+        Cache.Builder<Triple<String, String, PaginationStrategy>, PaginationResult<MetadataBrowseItem>>()
+            .maximumCacheSize(48).build()
 
     private val mixedAlbumCache = Cache.Builder<String, List<HomeCatalogAlbum>>()
         .expireAfterWrite(10.minutes).build()
@@ -66,26 +60,16 @@ class HomeScreenRepository(
         }
     }
 
-    init {
-        scope.launch {
-            pluginManager.selectedMetadataPlugin
-                .filterNotNull()
-                .flatMapLatest { it.loggedInFlow }
-                .distinctUntilChanged()
-                .collect {
-                    invalidateCaches()
-                }
-        }
-    }
-
-    fun invalidateCaches() {
+    internal fun resetBrowseSession() {
         featuredItemCache.invalidateAll()
         genresCache.invalidateAll()
         browseItemCache.invalidateAll()
         sublistItemCache.invalidateAll()
+        mixedAlbumCache.invalidateAll()
     }
 
-    suspend fun featuredItems(source: PluginService? = plugin) = source?.let { plugin ->
+    suspend fun featuredItems(source: PluginService? = plugin, fresh: Boolean = false) = source?.let { plugin ->
+        if (fresh) featuredItemCache.invalidate(plugin.pluginId)
         featuredItemCache.get(plugin.pluginId) {
             pluginManager.withScope {
                 plugin.use {
@@ -95,7 +79,8 @@ class HomeScreenRepository(
         }
     }
 
-    suspend fun genres(source: PluginService? = plugin) = source?.let { plugin ->
+    suspend fun genres(source: PluginService? = plugin, fresh: Boolean = false) = source?.let { plugin ->
+        if (fresh) genresCache.invalidate(plugin.pluginId)
         genresCache.get(plugin.pluginId) {
             pluginManager.withScope {
                 plugin.use {
@@ -105,11 +90,12 @@ class HomeScreenRepository(
         }
     }
 
-    suspend fun list(genreId: String, paginationStrategy: PaginationStrategy? = null, source: PluginService? = plugin) =
+    suspend fun list(genreId: String, paginationStrategy: PaginationStrategy? = null,
+                     source: PluginService? = plugin, fresh: Boolean = false) =
         source?.let { plugin ->
-            browseItemCache.get(
-                key = Triple(plugin.pluginId, genreId, paginationStrategy ?: PaginationStrategy.Offset(0, 20))
-            ) {
+            val key = Triple(plugin.pluginId, genreId, paginationStrategy ?: PaginationStrategy.Offset(0, 20))
+            if (fresh) browseItemCache.invalidate(key)
+            browseItemCache.get(key) {
                 pluginManager.withScope {
                     plugin.use {
                         metadataBrowseAPI.list(genreId, paginationStrategy)
@@ -124,10 +110,7 @@ class HomeScreenRepository(
         paginationStrategy: PaginationStrategy? = null
     ) = plugin?.let { plugin ->
         sublistItemCache.get(
-            "$genreId/$parentId" to (paginationStrategy ?: PaginationStrategy.Offset(
-                0,
-                20
-            ))
+            Triple(plugin.pluginId, "$genreId/$parentId", paginationStrategy ?: PaginationStrategy.Offset(0, 20))
         ) {
             pluginManager.withScope {
                 plugin.use {

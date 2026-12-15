@@ -77,6 +77,8 @@ import org.spotube.spotube.modules.plugin.PluginCapability
 import org.spotube.spotube.modules.plugin.PluginEntry
 import io.ktor.http.URLBuilder
 import io.ktor.http.decodeURLQueryComponent
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -283,10 +285,11 @@ open class ZiplinePluginService(
         trace("start(): API ready")
     }
 
-    private fun runLogInFlowObservers() = scope.launch {
+    private fun runLogInFlowObservers(firstValue: CompletableDeferred<Unit>) = scope.launch {
         val coreAPI = serviceRegistry[CoreAPI::class] as CoreAPI
         coreAPI.loggedInFlow.collect { isLoggedIn ->
             loggedInStateFlow.value = isLoggedIn
+            firstValue.complete(Unit)
         }
     }
 
@@ -317,7 +320,11 @@ open class ZiplinePluginService(
                         runCatching { initializer.initialize() }
                             .onSuccess {
                                 consumePluginServices(result)
-                                runLogInFlowObservers()
+                                val firstAuth = CompletableDeferred<Unit>()
+                                runLogInFlowObservers(firstAuth)
+                                // Avoid publishing a provisional signed-out state on every restart.
+                                // Broken third-party plugins must not block their runtime forever.
+                                withTimeoutOrNull(1_200) { firstAuth.await() }
                             }
                             .onFailure { e ->
                                 logger.e(e) { "[$applicationName] Initializer failed: ${e.message}" }

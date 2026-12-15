@@ -43,6 +43,17 @@ class HomeCatalogSwitchTest {
         assertEquals(ready, homeStateForCatalog(ready, youtube.id, true))
     }
 
+    @Test
+    fun previouslyOpenedCatalogIsVisibleWhileItsPluginStarts() {
+        val youtubeScreen = HomeScreenState.Data.Loaded(emptyList(), emptyList(), "new-releases", emptyMap(), emptyMap(), youtube.id)
+        val spotifyScreen = youtubeScreen.copy(providerId = spotify.id, selectedGenreId = "featured")
+        assertEquals(youtubeScreen, homeStateForCatalog(spotifyScreen, youtube.id, false, youtubeScreen))
+        assertEquals(youtubeScreen, homeStateForCatalog(HomeScreenState.Loading, youtube.id, true, youtubeScreen))
+        assertEquals(HomeScreenState.Loading, homeStateForCatalog(HomeScreenState.Loading, youtube.id, false, spotifyScreen))
+        val fresh = youtubeScreen.copy(selectedGenreId = "recommendations")
+        assertEquals(fresh, homeStateForCatalog(fresh, youtube.id, true, youtubeScreen))
+    }
+
     private fun plugin(name: String, author: String, ability: PluginAbility) =
         PluginEntry(name, "1", "1", "", author, emptyList(), listOf(ability),
             contact = "", repository = "", bugs = "", license = "")

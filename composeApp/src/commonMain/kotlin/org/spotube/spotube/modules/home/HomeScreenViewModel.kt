@@ -89,8 +89,10 @@ sealed interface HomeScreenState {
 
 internal fun homeStateForCatalog(
     state: HomeScreenState, selectedProviderId: String?, matchesTab: Boolean,
+    cached: HomeScreenState.Data.Loaded? = null,
 ): HomeScreenState {
-    if (!matchesTab) return HomeScreenState.Loading
+    val fallback = cached?.takeIf { it.providerId == selectedProviderId } ?: HomeScreenState.Loading
+    if (!matchesTab) return fallback
     if (selectedProviderId == null) return HomeScreenState.Data.Loaded(
         emptyList(), emptyList(), null, emptyMap(), emptyMap(),
     )
@@ -99,7 +101,7 @@ internal fun homeStateForCatalog(
         is HomeScreenState.Error -> state.providerId
         HomeScreenState.Loading -> null
     }
-    return if (contentProvider == selectedProviderId) state else HomeScreenState.Loading
+    return if (contentProvider == selectedProviderId) state else fallback
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -110,6 +112,21 @@ class HomeScreenViewModel(
 
     private val state = MutableStateFlow<HomeScreenState>(HomeScreenState.Loading)
     val uiState = state.asStateFlow()
+    private val lastScreens = MutableStateFlow<Map<String, HomeScreenState.Data.Loaded>>(emptyMap())
+    internal val catalogScreens = lastScreens.asStateFlow()
+    private val lastAuth = mutableMapOf<String, Boolean>()
+    private val paginated = mutableSetOf<Pair<String, String>>()
+
+    private fun publish(screen: HomeScreenState) {
+        if (screen is HomeScreenState.Data.Loaded) screen.providerId?.let { id ->
+            lastScreens.update { (it - id + (id to screen)).entries.toList().takeLast(6).associate { it.toPair() } }
+        }
+        state.value = screen
+    }
+
+    private fun changeScreen(transform: (HomeScreenState) -> HomeScreenState) =
+        publish(transform(state.value))
+
 
     enum class WaveStatus { READY, SEARCHING, NO_SOURCE, EMPTY, FAILED }
     private val personalWave: PersonalWave by inject<PersonalWave>()
@@ -129,7 +146,17 @@ class HomeScreenViewModel(
                     genreLoad?.cancel()
                     state.value = emptyHome()
                 } else {
-                    requestInitial(reset = true, clearCache = true, source = selection.first)
+                    val (source, authenticated) = selection
+                    val previous = lastAuth.put(source.pluginId, authenticated)
+                    if (previous != null && previous != authenticated) {
+                        lastScreens.update { it - source.pluginId }
+                        paginated.removeAll { it.first == source.pluginId }
+                        repository.resetBrowseSession()
+                        if ((state.value as? HomeScreenState.Data)?.providerId == source.pluginId) {
+                            state.value = HomeScreenState.Loading
+                        }
+                    }
+                    requestInitial(reset = true, clearCache = true, source = source)
                 }
             }
         }
@@ -151,22 +178,24 @@ class HomeScreenViewModel(
     ) {
         initialLoad?.cancel()
         genreLoad?.cancel()
+        val cached = source?.let { lastScreens.value[it.pluginId] }
+        if (reset || state.value !is HomeScreenState.Data.Loaded) {
+            state.value = cached ?: HomeScreenState.Loading
+        }
         initialLoad = viewModelScope.launch {
-            if (clearCache) repository.invalidateCaches()
-            if (reset || state.value !is HomeScreenState.Data) state.value = HomeScreenState.Loading
-            if (source != null) loadInitialData(source) else state.value = emptyHome()
+            if (source != null) loadInitialData(source, fresh = clearCache) else state.value = emptyHome()
         }
     }
 
-    private suspend fun loadInitialData(source: PluginService): Unit = coroutineScope {
+    private suspend fun loadInitialData(source: PluginService, fresh: Boolean): Unit = coroutineScope {
         var featuredOk = false
         var genresOk = false
         var error: Exception? = null
         val featuredJob = launch {
             try {
-                val featured = repository.featuredItems(source).orEmpty()
+                val featured = repository.featuredItems(source, fresh = fresh).orEmpty()
                 featuredOk = true
-                state.update { it.asLoaded(source.pluginId).copy(featuredItems = featured, providerId = source.pluginId) }
+                changeScreen { it.asLoaded(source.pluginId).copy(featuredItems = featured, providerId = source.pluginId) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -176,7 +205,7 @@ class HomeScreenViewModel(
         }
         val genresJob = launch {
             val genres = try {
-                repository.genres(source).orEmpty()
+                repository.genres(source, fresh = fresh).orEmpty()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -187,11 +216,11 @@ class HomeScreenViewModel(
             genresOk = true
             val previous = state.value.asLoaded().selectedGenreId
             val selected = previous?.takeIf { id -> genres.any { it.id == id } } ?: genres.firstOrNull()?.id
-            state.update { it.asLoaded(source.pluginId).copy(genres = genres, selectedGenreId = selected, providerId = source.pluginId) }
-            if (selected != null) {
+            changeScreen { it.asLoaded(source.pluginId).copy(genres = genres, selectedGenreId = selected, providerId = source.pluginId) }
+            if (selected != null && (source.pluginId to selected) !in paginated) {
                 try {
-                    val result = repository.list(selected, source = source)
-                    state.update { current ->
+                    val result = repository.list(selected, source = source, fresh = fresh)
+                    changeScreen { current ->
                         val loaded = current.asLoaded()
                         loaded.copy(
                             browseSections = loaded.browseSections + (selected to result?.items.orEmpty()),
@@ -201,7 +230,7 @@ class HomeScreenViewModel(
                     throw e
                 } catch (e: Exception) {
                     logger.w(e) { "Could not load the first home section" }
-                    state.update { current ->
+                    changeScreen { current ->
                         val loaded = current.asLoaded()
                         if (selected in loaded.browseSections) loaded
                         else loaded.copy(browseSections = loaded.browseSections + (selected to emptyList()))
@@ -220,16 +249,14 @@ class HomeScreenViewModel(
         val currentState = state.value
         val source = pluginManager.selectedMetadataPlugin.value ?: return
         if (currentState is HomeScreenState.Data && currentState.providerId == source.pluginId) {
-            state.value = when (currentState) {
-                is HomeScreenState.Data.Loaded -> currentState.copy(selectedGenreId = genreId)
-                is HomeScreenState.Data.LoadingMore -> currentState.copy(selectedGenreId = genreId)
-            }
+            if (currentState.selectedGenreId == genreId) return
+            publish(currentState.asLoaded().copy(selectedGenreId = genreId))
             genreLoad?.cancel()
             if (currentState.browseSections[genreId] == null) {
                 genreLoad = viewModelScope.launch {
                     try {
                         val result = repository.list(genreId, source = source)
-                        state.update { before ->
+                        changeScreen { before ->
                             if (before !is HomeScreenState.Data || before.providerId != source.pluginId) before else before.asLoaded().copy(
                                 browseSections = before.browseSections + (genreId to result?.items.orEmpty()),
                                 paginationStrategies = before.paginationStrategies + (genreId to result?.nextPagination))
@@ -238,7 +265,7 @@ class HomeScreenViewModel(
                         throw e
                     } catch (e: Exception) {
                         logger.w(e) { "Could not load the selected home section" }
-                        state.update { before ->
+                        changeScreen { before ->
                             if (before !is HomeScreenState.Data || before.providerId != source.pluginId || genreId in before.browseSections) before
                             else before.asLoaded().copy(browseSections = before.browseSections + (genreId to emptyList()))
                         }
@@ -248,31 +275,31 @@ class HomeScreenViewModel(
         }
     }
 
-    suspend fun loadMoreData() {
-        val currentState = state.value as? HomeScreenState.Data.Loaded ?: return
+    suspend fun loadMoreData(providerId: String? = null) {
+        initialLoad?.join()
+        val current = state.value as? HomeScreenState.Data.Loaded ?: return
         val source = pluginManager.selectedMetadataPlugin.value ?: return
-        if (currentState.providerId != source.pluginId) return
+        if (current.providerId != source.pluginId || (providerId != null && providerId != source.pluginId)) return
+        val genreId = current.selectedGenreId ?: return
+        val cursor = current.paginationStrategies[genreId] ?: return
+        val pending = current.toLoadingMore()
+        state.value = pending
         try {
-            val genreId = currentState.selectedGenreId ?: return
-            val pagination = currentState.paginationStrategies[genreId] ?: return
-            state.value = currentState.toLoadingMore()
-            val result = repository.list(genreId, pagination, source)
-            if (pluginManager.selectedMetadataPlugin.value !== source ||
-                (state.value as? HomeScreenState.Data)?.providerId != source.pluginId) return
-            val existingSections = currentState.browseSections[genreId] ?: emptyList()
-            state.value = HomeScreenState.Data.Loaded(
-                featuredItems = currentState.featuredItems,
-                genres = currentState.genres,
-                selectedGenreId = genreId,
-                browseSections = currentState.browseSections + (genreId to (existingSections + (result?.items ?: emptyList()))),
-                paginationStrategies = currentState.paginationStrategies +
-                    (genreId to result?.nextPagination?.takeUnless { it == pagination }),
-                providerId = source.pluginId)
+            val result = repository.list(genreId, cursor, source)
+            if (pluginManager.selectedMetadataPlugin.value !== source || state.value !== pending) return
+            val existing = current.browseSections[genreId].orEmpty()
+            val more = result?.items.orEmpty()
+            if (more.isNotEmpty()) paginated += source.pluginId to genreId
+            publish(current.copy(
+                browseSections = current.browseSections + (genreId to (existing + more)),
+                paginationStrategies = current.paginationStrategies + (genreId to result?.nextPagination?.takeUnless { it == cursor }),
+            ))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Exception) {
             logger.e(e) { "Failed to load more home screen data" }
-            if (pluginManager.selectedMetadataPlugin.value === source) state.value = currentState
+        } finally {
+            if (state.value === pending) publish(current)
         }
     }
 
@@ -280,7 +307,9 @@ class HomeScreenViewModel(
     internal val mixVersion = _mixVersion.asStateFlow()
 
     fun refresh() {
+        val source = pluginManager.selectedMetadataPlugin.value ?: return
+        paginated.removeAll { it.first == source.pluginId }
         _mixVersion.update { it + 1 }
-        requestInitial(reset = false, clearCache = true)
+        requestInitial(reset = false, clearCache = true, source = source)
     }
 }

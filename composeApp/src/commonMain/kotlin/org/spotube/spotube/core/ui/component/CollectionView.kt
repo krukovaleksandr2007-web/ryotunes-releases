@@ -18,6 +18,8 @@
 package org.spotube.spotube.core.ui.component
 
 
+import org.spotube.spotube.modules.home.catalogAddFill
+import org.spotube.spotube.modules.home.catalogButtonForeground
 import org.spotube.spotube.core.ui.theming.engine.AppComponents
 import org.spotube.spotube.core.ui.theming.engine.AppState
 import org.spotube.spotube.core.ui.theming.engine.ContentSlots
@@ -354,9 +356,10 @@ private fun RyotunesAlbumHeader(
                     tint = catalogAccent ?: if (following) accent else AppTheme.colors.onSurfaceVariant)
             }
             if (!guest) {
-                MillenniumIconButton(onClick = onQueue, loading = queueLoading, style = MillenniumIconButtonStyle.Quiet) {
+                MillenniumIconButton(onClick = onQueue, modifier = Modifier.catalogAddFill(catalogAccent),
+                    loading = queueLoading, style = MillenniumIconButtonStyle.Quiet) {
                     AppIcon(Iconsax.IconsaxAdd, stringResource(Res.string.ryo_add_queue),
-                        tint = catalogAccent ?: AppTheme.colors.onSurface)
+                        tint = catalogAccent?.catalogButtonForeground ?: AppTheme.colors.onSurface)
                 }
                 Spacer(Modifier.weight(1f))
                 MillenniumIconButton(onClick = onShuffle, loading = shuffleLoading, style = MillenniumIconButtonStyle.Quiet) {

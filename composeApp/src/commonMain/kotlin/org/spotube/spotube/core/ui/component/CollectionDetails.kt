@@ -18,6 +18,8 @@
 package org.spotube.spotube.core.ui.component
 
 
+import org.spotube.spotube.modules.home.catalogAddFill
+import org.spotube.spotube.modules.home.catalogButtonForeground
 import org.spotube.spotube.core.ui.theming.engine.AppComponents
 import org.spotube.spotube.core.ui.theming.engine.AppState
 import org.spotube.spotube.core.ui.theming.engine.ContentSlots
@@ -166,12 +168,13 @@ fun CollectionDetails(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 MillenniumIconButton(
                     onClick = onAddToQueue,
+                    modifier = Modifier.catalogAddFill(catalogAccent),
                     loading = isAddToQueueLoading,
                     style = MillenniumIconButtonStyle.Quiet) {
                     AppIcon(
                         imageVector = Iconsax.IconsaxAddSquare,
                         contentDescription = stringResource(Res.string.player_add_to_queue_content_description),
-                        tint = catalogAccent ?: AppTheme.colors.onSurface
+                        tint = catalogAccent?.catalogButtonForeground ?: AppTheme.colors.onSurface
                     )
                 }
                 if (showFollowButton || onEdit != null || extraActions != null) {

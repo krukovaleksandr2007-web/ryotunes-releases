@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.mutableIntStateOf
@@ -40,6 +41,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -216,14 +219,21 @@ internal fun HomeCatalogAlbums(
             modifier = Modifier.padding(horizontal = 16.dp))
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TrackCatalog.entries.forEach { catalog ->
-                MillenniumButton(
-                    onClick = { onSelect(catalog) },
-                    style = if (catalog == selected) MillenniumButtonStyle.Primary else MillenniumButtonStyle.Secondary,
+                val current = catalog == selected
+                val fill = if (current) catalog.catalogAccent else AppTheme.colors.surfaceVariant
+                Row(
+                    Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(percent = 50))
+                        .background(fill)
+                        .clickable(role = Role.Tab) { onSelect(catalog) }
+                        .semantics { this.selected = current }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Image(painterResource(catalog.icon), null, Modifier.size(15.dp))
-                        Text(catalog.pluginName, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+                    Image(painterResource(catalog.icon), null, Modifier.size(15.dp))
+                    Text(catalog.pluginName,
+                        color = if (current) catalog.catalogAccent.catalogButtonForeground else AppTheme.colors.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

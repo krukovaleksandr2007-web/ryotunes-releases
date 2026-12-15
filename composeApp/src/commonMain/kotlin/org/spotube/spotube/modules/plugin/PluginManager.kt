@@ -51,7 +51,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
@@ -313,52 +313,57 @@ class PluginManager(
         }
     }
 
+    private data class RuntimeKey(val plugin: PluginEntry, val generation: Long)
+
     @OptIn(ExperimentalCoroutinesApi::class)
-    val ziplineServices = state
-        .filterIsInstance<PluginManagerStates.Data>()
-        .map { state -> state.selectedPlugins.filterKeys { it != PluginAbility.SCROBBLE } to state.generation }
-        // Paired with generation so same-version replaces (structurally equal
-        // PluginEntry) still trigger a restart. Without it the DataStore skips
-        // the emission (identical JSON) and the flow stays alive with stale code.
-        .distinctUntilChanged()
-        .flatMapLatest { (plugins, gen) ->
-            logger.d { "ziplineServices: flow restarting with generation=$gen, selectedPlugins=${plugins.keys}" }
-            channelFlow {
-                // A catalog can be waiting on its own startup or sign-in while built-in audio
-                // is already available. One failed source must not tear down the other.
-                val ready = MutableStateFlow<Map<PluginAbility, PluginService?>>(emptyMap())
-                for (group in plugins.entries.groupBy { it.value.id }.values) {
-                    launch {
-                        val plugin = group.first().value
+    val ziplineServices = channelFlow<Map<PluginAbility, PluginService?>> {
+        val desired = MutableStateFlow<Map<PluginAbility, RuntimeKey>>(emptyMap())
+        val ready = MutableStateFlow<Map<RuntimeKey, PluginService>>(emptyMap())
+        val jobs = mutableMapOf<RuntimeKey, Job>()
+        launch {
+            state.filterIsInstance<PluginManagerStates.Data>().collect { graph ->
+                val next = graph.selectedPlugins.filterKeys { it != PluginAbility.SCROBBLE }
+                    .mapValues { RuntimeKey(it.value, graph.generation) }
+                desired.value = next
+                val keys = next.values.toSet()
+                for (key in jobs.keys.toList()) {
+                    if (key !in keys) {
+                        ready.update { it - key }
+                        jobs.remove(key)?.cancel()
+                    }
+                }
+                for (key in keys) {
+                    if (key in jobs) continue
+                    jobs[key] = launch {
                         var service: PluginService? = null
                         try {
-                            val instance = createService(plugin)
+                            val instance = createService(key.plugin)
                             service = instance
                             instance.start()
-                            ready.update { active -> active + group.associate { it.key to instance } }
+                            ready.update { it + (key to instance) }
                             awaitCancellation()
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (_: Exception) {
-                            logger.w { "Could not start plugin ${plugin.id}; other sources remain available" }
+                            logger.w { "Could not start plugin ${key.plugin.id}; other sources remain available" }
                         } finally {
+                            // A fast A → B → A may start the same key again while the old
+                            // instance is shutting down. Never remove the new instance.
+                            ready.update { if (it[key] === service) it - key else it }
                             withContext(NonCancellable) {
                                 runCatching { service?.stop() }.onFailure {
-                                    logger.w { "Could not stop plugin ${plugin.id}" }
+                                    logger.w { "Could not stop plugin ${key.plugin.id}" }
                                 }
                             }
                         }
                     }
                 }
-                ready.collect { send(it) }
             }
         }
-        .stateIn(
-            scope = scope,
-            // Keep plugin runtime alive across screen/navigation transitions.
-            started = SharingStarted.Eagerly,
-            initialValue = null
-        )
+        combine(desired, ready) { selection, running ->
+            selection.mapValues { (_, key) -> running[key] }
+        }.distinctUntilChanged().collect { send(it) }
+    }.stateIn(scope, SharingStarted.Eagerly, null)
 
     private fun createService(plugin: PluginEntry): PluginService =
         if (plugin.isBuiltIn) {
