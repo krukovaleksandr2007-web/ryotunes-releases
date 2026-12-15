@@ -198,8 +198,8 @@ class AlbumViewModel(
             _state.value = AlbumScreenState.Data.Loaded(
                 album = currentState.album,
                 isSaved = currentState.isSaved,
-                tracks = currentState.tracks + (result?.items ?: emptyList()),
-                nextPagination = result?.nextPagination,
+                tracks = (currentState.tracks + result?.items.orEmpty()).distinctBy { it.id },
+                nextPagination = result?.nextPagination?.takeUnless { it == currentState.nextPagination },
                 isSaving = currentState.isSaving)
         }
     }.onFailure { e ->
@@ -357,20 +357,6 @@ class AlbumViewModel(
 
     fun dismissAddToPlaylistPicker() {
         _showAddToPlaylistPicker.value = false
-    }
-
-    fun downloadTracks(tracks: List<MetadataTrack>) {
-        val data = _state.value as? AlbumScreenState.Data
-        if (data != null && tracks.size == data.tracks.size && data.nextPagination != null) {
-            viewModelScope.launch {
-                val all = runCatching {
-                    playbackHelper.resolveCollectionTracks(RemoteCollectionType.Album, albumId)
-                }.getOrDefault(tracks).ifEmpty { tracks }
-                all.forEach { track -> downloadManager.enqueue(track) }
-            }
-        } else {
-            tracks.forEach { track -> downloadManager.enqueue(track) }
-        }
     }
 
     fun addTracksToJam(tracks: List<MetadataTrack>) {

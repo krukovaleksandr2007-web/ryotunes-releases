@@ -15,13 +15,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.composeunstyled.Text
+import org.spotube.plugin_interfaces.plugin_apis.metadata.album.MetadataAlbum
 import org.spotube.spotube.core.ui.component.AlbumCard
 import org.spotube.spotube.core.ui.component.ErrorDisplay
-import org.spotube.spotube.core.ui.component.LocalAlbumCard
 import org.spotube.spotube.core.ui.component.cards.PlayableCard
 import org.spotube.spotube.modules.library.LibraryMediaCollection
 import org.spotube.spotube.modules.library.LibraryOnlineHint
-import org.spotube.spotube.modules.library.LibrarySourceFilter
 import org.spotube.spotube.modules.library.LibraryViewMode
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
@@ -58,32 +57,16 @@ fun LibraryAlbumsScreen(
                                 Res.string.library_albums_no_results,
                                 data.query
                             )
-                            else stringResource(
-                                if (data.sourceFilter == LibrarySourceFilter.Local)
-                                    Res.string.library_albums_empty_local
-                                else Res.string.library_albums_empty
-                            )
+                            else stringResource(Res.string.library_albums_empty)
                         )
                     }
-                } else LibraryMediaCollection<LibraryAlbumEntry>(
+                } else LibraryMediaCollection<MetadataAlbum.Detailed>(
                     items = data?.items.orEmpty(), itemKey = { it.id }, viewMode = viewMode,
                     loading = current is LibraryAlbumsState.Loading,
                     loadingMore = current is LibraryAlbumsState.Data.LoadingMore,
                     onViewportChanged = viewModel::onItemsVisible,
                     itemContent = { item, list ->
-                        when (item) {
-                            is LibraryAlbumEntry.Online -> AlbumCard(
-                                item.album,
-                                Modifier.fillMaxWidth(),
-                                showQuickQueueAction = false, listMode = list
-                            )
-
-                            is LibraryAlbumEntry.Local -> LocalAlbumCard(
-                                item.album,
-                                Modifier.fillMaxWidth(),
-                                showQuickQueueAction = false, listMode = list
-                            )
-                        }
+                        AlbumCard(item, Modifier.fillMaxWidth(), showQuickQueueAction = false, listMode = list)
                     },
                     skeleton = { list ->
                         PlayableCard(

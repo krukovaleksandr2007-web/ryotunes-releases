@@ -103,6 +103,7 @@ internal fun SecondaryCatalogAlbumScreen(pluginId: String, albumId: String, supp
         onShufflePlay = { play(shuffle = true) },
         onAddToQueue = { if (!guest && entries.isNotEmpty()) scope.launch { queue.addAllToQueue(entries) } },
         showFollowButton = false,
+        onBulkDownload = null,
         tracks = tracks,
         onTrackClick = { selected -> play(tracks.indexOfFirst { it.id == selected.id }) },
         hasMore = next != null,

@@ -23,6 +23,7 @@ import org.spotube.plugin_interfaces.plugin_apis.metadata.common.PaginationResul
 import org.spotube.plugin_interfaces.plugin_apis.metadata.common.PaginationStrategy
 import org.spotube.plugin_interfaces.plugin_apis.metadata.playlist.MetadataPlaylist
 import org.spotube.plugin_interfaces.plugin_apis.metadata.user.MetadataUser
+import org.spotube.spotube.core.zipline.PluginService
 import org.spotube.spotube.modules.plugin.PluginManager
 import io.github.reactivecircus.cache4k.Cache
 import kotlinx.coroutines.CoroutineScope
@@ -51,7 +52,7 @@ class LibraryRepository(
     private val playlistCache =
         Cache.Builder<PaginationStrategy, PaginationResult<MetadataPlaylist>>().build()
     private val albumCache =
-        Cache.Builder<PaginationStrategy, PaginationResult<MetadataAlbum.Detailed>>().build()
+        Cache.Builder<Pair<PluginService, PaginationStrategy>, PaginationResult<MetadataAlbum.Detailed>>().build()
     private val artistCache =
         Cache.Builder<PaginationStrategy, PaginationResult<MetadataArtist.Detailed>>().build()
 
@@ -119,14 +120,16 @@ class LibraryRepository(
         }
 
     suspend fun savedAlbums(paginationStrategy: PaginationStrategy? = null) =
-        authPlugin?.let { plugin ->
+        plugin?.takeIf { it.loggedInFlow.value }?.let { plugin ->
             albumCache.get(
-                key = paginationStrategy ?: PaginationStrategy.Offset(0, 20)
+                key = plugin to (paginationStrategy ?: PaginationStrategy.Offset(0, 20))
             ) {
                 pluginManager.withScope {
                     plugin.use {
                         val result = metadataAlbumAPI.savedAlbums(paginationStrategy)
-                        savedAlbumIds.value += result.items.map { it.id }.toSet()
+                        if (this@LibraryRepository.plugin == plugin) {
+                            savedAlbumIds.value += result.items.map { it.id }
+                        }
                         result
                     }
                 }

@@ -55,8 +55,8 @@ enum class LibrarySourceFilter {
 
 internal val LibraryTab.supportsSourceFilter: Boolean
     get() = when (this) {
-        LibraryTab.Tracks, LibraryTab.Playlists, LibraryTab.Albums, LibraryTab.Artists -> true
-        LibraryTab.LocalTracks, LibraryTab.Downloads -> false
+        LibraryTab.Tracks, LibraryTab.Playlists, LibraryTab.Artists -> true
+        LibraryTab.Albums, LibraryTab.LocalTracks, LibraryTab.Downloads -> false
     }
 
 data class LibraryToolbarUiState(

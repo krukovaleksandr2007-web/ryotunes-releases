@@ -18,7 +18,13 @@
 package org.spotube.spotube.modules.album
 
 import org.spotube.spotube.modules.home.rememberActiveCatalogAccent
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
+import com.composeunstyled.Text
+import org.spotube.millennium.composables.MillenniumButton
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.map
@@ -35,6 +41,7 @@ import org.spotube.spotube.modules.library.playlist.AddToPlaylistPicker
 import org.jetbrains.compose.resources.stringResource
 import spotube.composeapp.generated.resources.Res
 import spotube.composeapp.generated.resources.album_loading_title
+import spotube.composeapp.generated.resources.ryo_library_load_more
 import spotube.composeapp.generated.resources.media_unknown_artist
 
 @Composable
@@ -113,7 +120,15 @@ fun AlbumScreen(
         onAlbumClick = { navigationCommands.navigateTo(Routes.Album(it.id)) },
         onTrackOptionsAction = viewModel::handleTrackOptionsAction,
         trackOptionsState = trackOptionsContext::stateFor,
-        onBulkDownload = viewModel::downloadTracks,
+        onBulkDownload = null,
+        showFavoriteIndicator = true,
+        footerContent = if (dataState?.nextPagination != null) ({
+            MillenniumButton(
+                onClick = viewModel::loadNextTracksPage,
+                enabled = state !is AlbumScreenState.Data.LoadingMore,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            ) { Text(stringResource(Res.string.ryo_library_load_more)) }
+        }) else null,
         onBulkAddToQueue = viewModel::addTracksToQueue,
         onBulkPlayNext = viewModel::playTracksNext,
         onBulkAddToPlaylist = viewModel::showAddToPlaylistPicker,

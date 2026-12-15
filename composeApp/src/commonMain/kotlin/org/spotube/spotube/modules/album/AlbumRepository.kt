@@ -21,6 +21,7 @@ import org.spotube.plugin_interfaces.plugin_apis.metadata.album.MetadataAlbum
 import org.spotube.plugin_interfaces.plugin_apis.metadata.common.PaginationResult
 import org.spotube.plugin_interfaces.plugin_apis.metadata.common.PaginationStrategy
 import org.spotube.plugin_interfaces.plugin_apis.metadata.track.MetadataTrack
+import org.spotube.spotube.core.zipline.PluginService
 import org.spotube.spotube.modules.library.LibraryRepository
 import org.spotube.spotube.modules.plugin.PluginManager
 import io.github.reactivecircus.cache4k.Cache
@@ -42,8 +43,8 @@ class AlbumRepository(
     val plugin
         get() = pluginManager.selectedMetadataPlugin.value
 
-    private val albumInfoCache = Cache.Builder<String, Pair<MetadataAlbum.Detailed, Boolean>>().build()
-    private val albumTracksCache = Cache.Builder<Pair<String, PaginationStrategy>, PaginationResult<MetadataTrack>>().build()
+    private val albumInfoCache = Cache.Builder<Pair<PluginService, String>, Pair<MetadataAlbum.Detailed, Boolean>>().build()
+    private val albumTracksCache = Cache.Builder<Triple<PluginService, String, PaginationStrategy?>, PaginationResult<MetadataTrack>>().build()
 
     init {
         scope.launch {
@@ -68,7 +69,7 @@ class AlbumRepository(
     }
 
     suspend fun getAlbumInfo(albumId: String) = plugin?.let { plugin ->
-        albumInfoCache.get(albumId) {
+        albumInfoCache.get(plugin to albumId) {
             pluginManager.withScope {
                 plugin.use {
                     val album = metadataAlbumAPI.getAlbum(albumId)
@@ -86,7 +87,7 @@ class AlbumRepository(
 
     suspend fun getAlbumTracks(albumId: String, paginationStrategy: PaginationStrategy? = null) =
         plugin?.let { plugin ->
-            albumTracksCache.get(albumId to (paginationStrategy ?: PaginationStrategy.Offset(0, 20))) {
+            albumTracksCache.get(Triple(plugin, albumId, paginationStrategy)) {
                 pluginManager.withScope {
                     plugin.use {
                         metadataAlbumAPI.getAlbumTracks(

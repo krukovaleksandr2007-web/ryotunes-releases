@@ -120,7 +120,7 @@ fun CollectionView(
     onArtistClick: (MetadataArtist.Basic) -> Unit = {},
     onAlbumClick: (MetadataAlbum.Detailed) -> Unit = {},
     onArtistsOverflowClick: (MetadataTrack) -> Unit = {},
-    onBulkDownload: (List<MetadataTrack>) -> Unit = {},
+    onBulkDownload: ((List<MetadataTrack>) -> Unit)? = {},
     onBulkAddToQueue: (List<MetadataTrack>) -> Unit = {},
     onBulkPlayNext: (List<MetadataTrack>) -> Unit = {},
     onBulkAddToPlaylist: (List<MetadataTrack>) -> Unit = {},
@@ -131,6 +131,7 @@ fun CollectionView(
     trackOptionsState: (MetadataTrack) -> TrackOptionsState = { TrackOptionsState() },
     footerContent: (@Composable () -> Unit)? = null,
     mobileAlbum: Boolean = false,
+    showFavoriteIndicator: Boolean = false,
     trailingContent: @Composable () -> Unit = {}) {
     val listState = rememberLazyListState()
     val useAlbumLayout = mobileAlbum && getPlatform().type == PlatformType.Android
@@ -267,6 +268,7 @@ fun CollectionView(
                 onAlbumClick = onAlbumClick,
                 onArtistsOverflowClick = onArtistsOverflowClick,
                 onBulkDownload = onBulkDownload,
+                showFavoriteIndicator = showFavoriteIndicator,
                 onBulkAddToQueue = onBulkAddToQueue,
                 onBulkPlayNext = onBulkPlayNext,
                 onBulkAddToPlaylist = onBulkAddToPlaylist,
