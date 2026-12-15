@@ -241,7 +241,7 @@
     <string name="settings_desktop_discord_subtitle">Показувати в Discord, що зараз грає (на комп’ютері).</string>
 
     <string name="settings_updates_auto_check_title">Автоматично перевіряти оновлення</string>
-    <string name="settings_updates_auto_check_subtitle">Шукати нові версії Spotube у фоновому режимі.</string>
+    <string name="settings_updates_auto_check_subtitle">Шукати нові версії Ryotunes у фоновому режимі.</string>
 
     <string name="settings_plugins_manage_title">Керування плагінами</string>
     <string name="settings_plugins_manage_subtitle">Керуйте своїми плагінами</string>
@@ -369,8 +369,8 @@
 
     <string name="update_action_ignore">Пропустити</string>
     <string name="update_action_update">Оновити</string>
-    <string name="app_update_dialog_title">Доступний Spotube %1$s</string>
-    <string name="app_update_dialog_no_notes">Дізнайтеся, що нового в цій версії, на сторінці завантажень Spotube.</string>
+    <string name="app_update_dialog_title">Доступний Ryotunes %1$s</string>
+    <string name="app_update_dialog_no_notes">Дізнайтеся, що нового в цій версії, на сторінці завантажень Ryotunes.</string>
     <string name="plugin_update_dialog_title">Доступний %1$s %2$s</string>
     <string name="plugin_update_dialog_current_version">Встановлена версія: %1$s</string>
     <string name="plugin_update_dialog_no_notes">Дізнайтеся, що нового в цьому оновленні, на сторінці плагіна.</string>

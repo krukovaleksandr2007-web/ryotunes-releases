@@ -235,7 +235,7 @@
     <string name="settings_desktop_discord_subtitle">وضعیت پخش فعلی خود را در Discord روی دسکتاپ نمایش دهید.</string>
 
     <string name="settings_updates_auto_check_title">بررسی خودکار به‌روزرسانی‌ها</string>
-    <string name="settings_updates_auto_check_subtitle">نسخه‌های جدید Spotube را در پس‌زمینه بررسی کنید.</string>
+    <string name="settings_updates_auto_check_subtitle">نسخه‌های جدید Ryotunes را در پس‌زمینه بررسی کنید.</string>
 
     <string name="settings_plugins_manage_title">مدیریت افزونه‌ها</string>
     <string name="settings_plugins_manage_subtitle">افزونه‌های خود را مدیریت کنید</string>
@@ -361,8 +361,8 @@
 
     <string name="update_action_ignore">نادیده گرفتن</string>
     <string name="update_action_update">به‌روزرسانی</string>
-    <string name="app_update_dialog_title">Spotube %1$s در دسترس است</string>
-    <string name="app_update_dialog_no_notes">تازه‌های این نسخه را در صفحهٔ دانلود Spotube ببینید.</string>
+    <string name="app_update_dialog_title">Ryotunes %1$s در دسترس است</string>
+    <string name="app_update_dialog_no_notes">تازه‌های این نسخه را در صفحهٔ دانلود Ryotunes ببینید.</string>
     <string name="plugin_update_dialog_title">%1$s %2$s در دسترس است</string>
     <string name="plugin_update_dialog_current_version">نسخهٔ نصب‌شدهٔ فعلی: %1$s</string>
     <string name="plugin_update_dialog_no_notes">تازه‌های این به‌روزرسانی را در صفحهٔ افزونه ببینید.</string>

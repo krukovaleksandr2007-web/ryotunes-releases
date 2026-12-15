@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Spotube
+Name=Ryotunes
 GenericName=Music Player
 Comment=Open source, plugin powered music streaming client
 Exec=spotube %U

@@ -234,7 +234,7 @@
     <string name="settings_desktop_discord_subtitle">डेस्कटॉप पर Discord में आपका मौजूदा प्लेबैक स्टेटस दिखाएं।</string>
 
     <string name="settings_updates_auto_check_title">अपडेट अपने-आप जांचें</string>
-    <string name="settings_updates_auto_check_subtitle">बैकग्राउंड में Spotube के नए रिलीज़ देखें।</string>
+    <string name="settings_updates_auto_check_subtitle">बैकग्राउंड में Ryotunes के नए रिलीज़ देखें।</string>
 
     <string name="settings_plugins_manage_title">प्लगइन मैनेज करें</string>
     <string name="settings_plugins_manage_subtitle">अपने प्लगइन मैनेज करें</string>
@@ -360,8 +360,8 @@
 
     <string name="update_action_ignore">अनदेखा करें</string>
     <string name="update_action_update">अपडेट करें</string>
-    <string name="app_update_dialog_title">Spotube %1$s उपलब्ध है</string>
-    <string name="app_update_dialog_no_notes">इस रिलीज़ में क्या नया है, यह Spotube डाउनलोड पेज पर देखें।</string>
+    <string name="app_update_dialog_title">Ryotunes %1$s उपलब्ध है</string>
+    <string name="app_update_dialog_no_notes">इस रिलीज़ में क्या नया है, यह Ryotunes डाउनलोड पेज पर देखें।</string>
     <string name="plugin_update_dialog_title">%1$s %2$s उपलब्ध है</string>
     <string name="plugin_update_dialog_current_version">अभी इंस्टॉल है: %1$s</string>
     <string name="plugin_update_dialog_no_notes">इस अपडेट में क्या नया है, यह प्लगइन के पेज पर देखें।</string>

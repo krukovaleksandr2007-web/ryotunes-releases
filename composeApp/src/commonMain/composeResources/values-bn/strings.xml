@@ -235,7 +235,7 @@
     <string name="settings_desktop_discord_subtitle">ডেস্কটপে Discord-এ আপনার বর্তমান প্লেব্যাক স্ট্যাটাস দেখান।</string>
 
     <string name="settings_updates_auto_check_title">স্বয়ংক্রিয়ভাবে আপডেট চেক করুন</string>
-    <string name="settings_updates_auto_check_subtitle">ব্যাকগ্রাউন্ডে Spotube-এর নতুন রিলিজ খুঁজুন।</string>
+    <string name="settings_updates_auto_check_subtitle">ব্যাকগ্রাউন্ডে Ryotunes-এর নতুন রিলিজ খুঁজুন।</string>
 
     <string name="settings_plugins_manage_title">প্লাগইন ম্যানেজ করুন</string>
     <string name="settings_plugins_manage_subtitle">আপনার প্লাগইনগুলো ম্যানেজ করুন</string>
@@ -361,8 +361,8 @@
 
     <string name="update_action_ignore">উপেক্ষা করুন</string>
     <string name="update_action_update">আপডেট করুন</string>
-    <string name="app_update_dialog_title">Spotube %1$s উপলব্ধ</string>
-    <string name="app_update_dialog_no_notes">এই রিলিজে নতুন কী আছে তা Spotube ডাউনলোড পেজে দেখুন।</string>
+    <string name="app_update_dialog_title">Ryotunes %1$s উপলব্ধ</string>
+    <string name="app_update_dialog_no_notes">এই রিলিজে নতুন কী আছে তা Ryotunes ডাউনলোড পেজে দেখুন।</string>
     <string name="plugin_update_dialog_title">%1$s %2$s উপলব্ধ</string>
     <string name="plugin_update_dialog_current_version">বর্তমানে ইনস্টল করা: %1$s</string>
     <string name="plugin_update_dialog_no_notes">এই আপডেটে নতুন কী আছে তা প্লাগইনের পেজে দেখুন।</string>

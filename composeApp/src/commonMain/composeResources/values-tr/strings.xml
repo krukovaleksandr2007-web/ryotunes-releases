@@ -235,7 +235,7 @@
     <string name="settings_desktop_discord_subtitle">Masaüstünde şu an çalanı Discord'da göster.</string>
 
     <string name="settings_updates_auto_check_title">Güncellemeleri otomatik denetle</string>
-    <string name="settings_updates_auto_check_subtitle">Yeni Spotube sürümlerini arka planda ara.</string>
+    <string name="settings_updates_auto_check_subtitle">Yeni Ryotunes sürümlerini arka planda ara.</string>
 
     <string name="settings_plugins_manage_title">Eklentileri Yönet</string>
     <string name="settings_plugins_manage_subtitle">Eklentilerini yönet</string>
@@ -361,8 +361,8 @@
 
     <string name="update_action_ignore">Yok say</string>
     <string name="update_action_update">Güncelle</string>
-    <string name="app_update_dialog_title">Spotube %1$s kullanıma sunuldu</string>
-    <string name="app_update_dialog_no_notes">Bu sürümdeki yenilikleri Spotube indirme sayfasında gör.</string>
+    <string name="app_update_dialog_title">Ryotunes %1$s kullanıma sunuldu</string>
+    <string name="app_update_dialog_no_notes">Bu sürümdeki yenilikleri Ryotunes indirme sayfasında gör.</string>
     <string name="plugin_update_dialog_title">%1$s %2$s kullanıma sunuldu</string>
     <string name="plugin_update_dialog_current_version">Şu an yüklü: %1$s</string>
     <string name="plugin_update_dialog_no_notes">Bu güncellemedeki yenilikleri eklentinin sayfasında gör.</string>

@@ -235,7 +235,7 @@
     <string name="settings_desktop_discord_subtitle">Toon wat je afspeelt in Discord op desktop.</string>
 
     <string name="settings_updates_auto_check_title">Automatisch controleren op updates</string>
-    <string name="settings_updates_auto_check_subtitle">Op de achtergrond zoeken naar nieuwe Spotube-versies.</string>
+    <string name="settings_updates_auto_check_subtitle">Op de achtergrond zoeken naar nieuwe Ryotunes-versies.</string>
 
     <string name="settings_plugins_manage_title">Plug-ins beheren</string>
     <string name="settings_plugins_manage_subtitle">Beheer je plug-ins</string>
@@ -361,8 +361,8 @@
 
     <string name="update_action_ignore">Negeren</string>
     <string name="update_action_update">Bijwerken</string>
-    <string name="app_update_dialog_title">Spotube %1$s is beschikbaar</string>
-    <string name="app_update_dialog_no_notes">Bekijk wat er nieuw is in deze versie op de downloadpagina van Spotube.</string>
+    <string name="app_update_dialog_title">Ryotunes %1$s is beschikbaar</string>
+    <string name="app_update_dialog_no_notes">Bekijk wat er nieuw is in deze versie op de downloadpagina van Ryotunes.</string>
     <string name="plugin_update_dialog_title">%1$s %2$s is beschikbaar</string>
     <string name="plugin_update_dialog_current_version">Momenteel geïnstalleerd: %1$s</string>
     <string name="plugin_update_dialog_no_notes">Bekijk wat er nieuw is in deze update op de pagina van de plug-in.</string>

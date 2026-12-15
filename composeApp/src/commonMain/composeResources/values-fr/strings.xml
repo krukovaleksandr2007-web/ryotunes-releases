@@ -238,7 +238,7 @@
     <string name="settings_desktop_discord_subtitle">Afficher votre lecture en cours dans Discord sur ordinateur.</string>
 
     <string name="settings_updates_auto_check_title">Rechercher automatiquement les mises à jour</string>
-    <string name="settings_updates_auto_check_subtitle">Rechercher les nouvelles versions de Spotube en arrière-plan.</string>
+    <string name="settings_updates_auto_check_subtitle">Rechercher les nouvelles versions de Ryotunes en arrière-plan.</string>
 
     <string name="settings_plugins_manage_title">Gérer les plugins</string>
     <string name="settings_plugins_manage_subtitle">Gérez vos plugins</string>
@@ -365,8 +365,8 @@
 
     <string name="update_action_ignore">Ignorer</string>
     <string name="update_action_update">Mettre à jour</string>
-    <string name="app_update_dialog_title">Spotube %1$s est disponible</string>
-    <string name="app_update_dialog_no_notes">Découvrez les nouveautés de cette version sur la page de téléchargement de Spotube.</string>
+    <string name="app_update_dialog_title">Ryotunes %1$s est disponible</string>
+    <string name="app_update_dialog_no_notes">Découvrez les nouveautés de cette version sur la page de téléchargement de Ryotunes.</string>
     <string name="plugin_update_dialog_title">%1$s %2$s est disponible</string>
     <string name="plugin_update_dialog_current_version">Version installée : %1$s</string>
     <string name="plugin_update_dialog_no_notes">Découvrez les nouveautés de cette mise à jour sur la page du plugin.</string>

@@ -232,7 +232,7 @@
     <string name="settings_desktop_discord_subtitle">Tampilkan status pemutaran saat ini di Discord pada desktop.</string>
 
     <string name="settings_updates_auto_check_title">Periksa pembaruan otomatis</string>
-    <string name="settings_updates_auto_check_subtitle">Cari rilis Spotube baru di latar belakang.</string>
+    <string name="settings_updates_auto_check_subtitle">Cari rilis Ryotunes baru di latar belakang.</string>
 
     <string name="settings_plugins_manage_title">Kelola Plugin</string>
     <string name="settings_plugins_manage_subtitle">Kelola plugin kamu</string>
@@ -357,8 +357,8 @@
 
     <string name="update_action_ignore">Abaikan</string>
     <string name="update_action_update">Perbarui</string>
-    <string name="app_update_dialog_title">Spotube %1$s telah tersedia</string>
-    <string name="app_update_dialog_no_notes">Lihat yang baru di rilis ini pada halaman unduhan Spotube.</string>
+    <string name="app_update_dialog_title">Ryotunes %1$s telah tersedia</string>
+    <string name="app_update_dialog_no_notes">Lihat yang baru di rilis ini pada halaman unduhan Ryotunes.</string>
     <string name="plugin_update_dialog_title">%1$s %2$s telah tersedia</string>
     <string name="plugin_update_dialog_current_version">Terpasang saat ini: %1$s</string>
     <string name="plugin_update_dialog_no_notes">Lihat yang baru di pembaruan ini pada halaman plugin.</string>

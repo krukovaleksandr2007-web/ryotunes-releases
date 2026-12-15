@@ -241,7 +241,7 @@
     <string name="settings_desktop_discord_subtitle">Pokazuj w Discordzie, czego teraz słuchasz (na komputerze).</string>
 
     <string name="settings_updates_auto_check_title">Automatycznie sprawdzaj aktualizacje</string>
-    <string name="settings_updates_auto_check_subtitle">Wyszukuj nowe wersje Spotube w tle.</string>
+    <string name="settings_updates_auto_check_subtitle">Wyszukuj nowe wersje Ryotunes w tle.</string>
 
     <string name="settings_plugins_manage_title">Zarządzaj wtyczkami</string>
     <string name="settings_plugins_manage_subtitle">Zarządzaj swoimi wtyczkami</string>
@@ -369,8 +369,8 @@
 
     <string name="update_action_ignore">Ignoruj</string>
     <string name="update_action_update">Aktualizuj</string>
-    <string name="app_update_dialog_title">Dostępna jest wersja Spotube %1$s</string>
-    <string name="app_update_dialog_no_notes">Sprawdź nowości w tej wersji na stronie pobierania Spotube.</string>
+    <string name="app_update_dialog_title">Dostępna jest wersja Ryotunes %1$s</string>
+    <string name="app_update_dialog_no_notes">Sprawdź nowości w tej wersji na stronie pobierania Ryotunes.</string>
     <string name="plugin_update_dialog_title">Dostępna jest wersja %2$s wtyczki %1$s</string>
     <string name="plugin_update_dialog_current_version">Obecnie zainstalowana: %1$s</string>
     <string name="plugin_update_dialog_no_notes">Sprawdź nowości w tej aktualizacji na stronie wtyczki.</string>

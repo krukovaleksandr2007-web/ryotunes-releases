@@ -232,7 +232,7 @@
     <string name="settings_desktop_discord_subtitle">在桌面版的 Discord 中顯示目前播放狀態。</string>
 
     <string name="settings_updates_auto_check_title">自動檢查更新</string>
-    <string name="settings_updates_auto_check_subtitle">在背景檢查 Spotube 的新版本。</string>
+    <string name="settings_updates_auto_check_subtitle">在背景檢查 Ryotunes 的新版本。</string>
 
     <string name="settings_plugins_manage_title">管理外掛程式</string>
     <string name="settings_plugins_manage_subtitle">管理你的外掛程式</string>
@@ -357,8 +357,8 @@
 
     <string name="update_action_ignore">略過</string>
     <string name="update_action_update">更新</string>
-    <string name="app_update_dialog_title">Spotube %1$s 已推出</string>
-    <string name="app_update_dialog_no_notes">前往 Spotube 下載頁面查看此版本的新功能。</string>
+    <string name="app_update_dialog_title">Ryotunes %1$s 已推出</string>
+    <string name="app_update_dialog_no_notes">前往 Ryotunes 下載頁面查看此版本的新功能。</string>
     <string name="plugin_update_dialog_title">%1$s %2$s 已推出</string>
     <string name="plugin_update_dialog_current_version">目前安裝版本：%1$s</string>
     <string name="plugin_update_dialog_no_notes">前往外掛程式頁面查看此更新的新功能。</string>

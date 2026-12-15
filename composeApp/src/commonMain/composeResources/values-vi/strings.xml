@@ -232,7 +232,7 @@
     <string name="settings_desktop_discord_subtitle">Hiển thị trạng thái đang phát trên Discord trên máy tính.</string>
 
     <string name="settings_updates_auto_check_title">Tự động kiểm tra cập nhật</string>
-    <string name="settings_updates_auto_check_subtitle">Tìm các phiên bản Spotube mới trong nền.</string>
+    <string name="settings_updates_auto_check_subtitle">Tìm các phiên bản Ryotunes mới trong nền.</string>
 
     <string name="settings_plugins_manage_title">Quản lý plugin</string>
     <string name="settings_plugins_manage_subtitle">Quản lý các plugin của bạn</string>
@@ -357,8 +357,8 @@
 
     <string name="update_action_ignore">Bỏ qua</string>
     <string name="update_action_update">Cập nhật</string>
-    <string name="app_update_dialog_title">Đã có Spotube %1$s</string>
-    <string name="app_update_dialog_no_notes">Xem có gì mới trong bản phát hành này trên trang tải xuống Spotube.</string>
+    <string name="app_update_dialog_title">Đã có Ryotunes %1$s</string>
+    <string name="app_update_dialog_no_notes">Xem có gì mới trong bản phát hành này trên trang tải xuống Ryotunes.</string>
     <string name="plugin_update_dialog_title">Đã có %1$s %2$s</string>
     <string name="plugin_update_dialog_current_version">Đang cài đặt: %1$s</string>
     <string name="plugin_update_dialog_no_notes">Xem có gì mới trong bản cập nhật này trên trang của plugin.</string>

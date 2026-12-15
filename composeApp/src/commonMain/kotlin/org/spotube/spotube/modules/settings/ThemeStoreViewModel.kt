@@ -194,7 +194,7 @@ data class ThemeStoreUiState(
 
 private const val MILLENNIUM_ID = BuiltInThemes.MILLENNIUM_ID
 private const val MILLENNIUM_REPO = "https://github.com/team-spotube/millennium"
-private const val SPOTUBE_REPO = "https://github.com/team-spotube/spotube"
+private const val RYOTUNES_REPO = "https://github.com/krukovaleksandr2007-web/ryotunes-releases"
 
 
 /** Unset means Ryotunes Classic; explicit legacy and missing installed ids fall back to Millennium. */
@@ -525,7 +525,7 @@ class ThemeStoreViewModel(
     private fun modernCard(selectedId: String, overrides: Map<String, String>) = ThemeCardUi(
         id = BuiltInThemes.MODERN_ID, name = "", version = null, author = "Spotube Team", description = null, logo = null,
         isModern = true, selected = BuiltInThemes.MODERN_ID == selectedId,
-        repository = SPOTUBE_REPO, bugs = "$SPOTUBE_REPO/issues", homepage = null, contact = null,
+        repository = RYOTUNES_REPO, bugs = "$RYOTUNES_REPO/issues", homepage = null, contact = null,
         license = "AGPL-3.0", licenseText = null, fontFiles = 0, icons = 0, problems = emptyList(),
         parameters = parameterUis(BuiltInThemes.MODERN_ID, themes.modern.doc, overrides),
         hasCustomParameters = overrides.keys.any { it.startsWith("${BuiltInThemes.MODERN_ID}.") },

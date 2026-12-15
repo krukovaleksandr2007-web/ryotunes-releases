@@ -247,7 +247,7 @@
     <string name="settings_desktop_discord_subtitle">اعرض حالة التشغيل الحالية في Discord على سطح المكتب.</string>
 
     <string name="settings_updates_auto_check_title">التحقق من التحديثات تلقائيًا</string>
-    <string name="settings_updates_auto_check_subtitle">البحث عن إصدارات Spotube الجديدة في الخلفية.</string>
+    <string name="settings_updates_auto_check_subtitle">البحث عن إصدارات Ryotunes الجديدة في الخلفية.</string>
 
     <string name="settings_plugins_manage_title">إدارة الإضافات</string>
     <string name="settings_plugins_manage_subtitle">أدِر إضافاتك</string>
@@ -377,8 +377,8 @@
 
     <string name="update_action_ignore">تجاهل</string>
     <string name="update_action_update">تحديث</string>
-    <string name="app_update_dialog_title">يتوفر Spotube %1$s</string>
-    <string name="app_update_dialog_no_notes">اطّلع على الجديد في هذا الإصدار في صفحة تنزيلات Spotube.</string>
+    <string name="app_update_dialog_title">يتوفر Ryotunes %1$s</string>
+    <string name="app_update_dialog_no_notes">اطّلع على الجديد في هذا الإصدار في صفحة تنزيلات Ryotunes.</string>
     <string name="plugin_update_dialog_title">يتوفر %1$s %2$s</string>
     <string name="plugin_update_dialog_current_version">المثبت حاليًا: %1$s</string>
     <string name="plugin_update_dialog_no_notes">اطّلع على الجديد في هذا التحديث في صفحة الإضافة.</string>
