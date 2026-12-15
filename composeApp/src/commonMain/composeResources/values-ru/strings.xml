@@ -1051,4 +1051,9 @@
     <string name="ryo_artist_in_library">В медиатеке</string>
     <string name="ryo_lyrics_edit_local">Изменить свой текст</string>
     <string name="ryo_lyrics_edit_too_long">Не больше %1$d знаков</string>
+    <string name="ryo_tracks_delete_file">Удалить файл</string>
+    <string name="ryo_tracks_delete_file_confirm">Удалить файл трека «%1$s» с устройства без возможности восстановления? Лайки и плейлисты не изменятся.</string>
+    <string name="ryo_tracks_file_deleted">Файл удалён с устройства.</string>
+    <string name="ryo_tracks_delete_cancelled">Файл не удалён.</string>
+    <string name="ryo_tracks_delete_failed">Не удалось удалить файл. Проверь, что он ещё существует и у Ryotunes есть разрешение.</string>
 </resources>

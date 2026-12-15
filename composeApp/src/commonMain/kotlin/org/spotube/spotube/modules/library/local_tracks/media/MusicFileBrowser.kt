@@ -217,6 +217,16 @@ internal suspend fun MusicFile.delete(requestPermission: MusicPermission? = null
     Unit
 }
 
+/** Delete a single indexed file, without recursively deleting a directory or touching other library records. */
+internal suspend fun deleteIndexedTrackFile(path: String, requestPermission: MusicPermission) {
+    val file = PlatformFile(path)
+    if (!path.startsWith("content:")) {
+        check(path.startsWith("/") || Regex("^[A-Za-z]:[/\\\\]").containsMatchIn(path))
+        check(file.isRegularFile())
+    }
+    deleteMusicFile(MusicFile(MusicLocation(file), file, LocalTrackTags(""), playbackPath = path), requestPermission)
+}
+
 private suspend fun cleanupCopy(file: PlatformFile) {
     try { file.delete(mustExist = false) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
 }

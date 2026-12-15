@@ -1,6 +1,5 @@
 package org.spotube.spotube.modules.library
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,9 +20,11 @@ import compose.icons.feathericons.Download
 import compose.icons.feathericons.Edit2
 import compose.icons.feathericons.MinusCircle
 import compose.icons.feathericons.RotateCcw
+import compose.icons.feathericons.Trash2
 import compose.icons.feathericons.X
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import org.spotube.spotube.core.ui.component.AdaptiveDialogBottomSheet
 import org.spotube.spotube.core.ui.component.AdaptiveDropdownBottomSheet
 import org.spotube.spotube.core.ui.component.AdaptiveMenuItem
 import org.spotube.spotube.modules.downloads.DownloadStatus
@@ -78,10 +79,12 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.composeunstyled.Text
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
@@ -98,6 +101,11 @@ import org.spotube.spotube.resources.iconsax.IconsaxMusic
 import org.spotube.spotube.core.jam.JamRole
 import org.spotube.spotube.core.jam.JamRoomService
 import org.spotube.spotube.modules.downloads.readableDownload
+import org.spotube.spotube.modules.downloads.DownloadManager
+import org.spotube.spotube.modules.library.local.LocalMediaCollectionsRepository
+import org.spotube.spotube.modules.library.local_tracks.media.MusicWriteDecision
+import org.spotube.spotube.modules.library.local_tracks.media.deleteIndexedTrackFile
+import org.spotube.spotube.modules.library.local_tracks.media.rememberMusicWriteLauncher
 import org.spotube.spotube.modules.library.local_tracks.media.LocalMediaLibraryCoordinator
 import org.spotube.spotube.modules.library.local_tracks.media.rememberLocalMediaPermissionState
 import org.spotube.spotube.modules.saved_tracks.SavedTracksRepository
@@ -274,6 +282,72 @@ internal fun LibraryAllTracksScreen(libraryState: LibraryState) {
     val playMenuLabel = stringResource(Res.string.queue_play_now)
     val downloadMenuLabel = stringResource(Res.string.plugin_action_download)
     val optionsLabel = stringResource(Res.string.ryo_tracks_options)
+    val deleteFileLabel = stringResource(Res.string.ryo_tracks_delete_file)
+    val mediaIndex = koinInject<LocalMediaCollectionsRepository>()
+    val downloadManager = koinInject<DownloadManager>()
+    var pendingDeletion by remember { mutableStateOf<QueueEntry.LocalTrack?>(null) }
+    var deleting by remember { mutableStateOf(false) }
+    var deletionMessage by remember { mutableStateOf<StringResource?>(null) }
+    var permissionReply by remember { mutableStateOf<CompletableDeferred<MusicWriteDecision>?>(null) }
+    val requestMusicWrite = rememberMusicWriteLauncher { permissionReply?.complete(it) }
+
+    pendingDeletion?.let { target ->
+        AdaptiveDialogBottomSheet(
+            onDismiss = { if (!deleting) pendingDeletion = null },
+            title = { Text(deleteFileLabel) },
+            dialogTitle = deleteFileLabel,
+            actions = {
+                MillenniumButton(onClick = { pendingDeletion = null }, enabled = !deleting) {
+                    Text(stringResource(Res.string.common_cancel))
+                }
+                MillenniumButton(enabled = !deleting, onClick = {
+                    deleting = true
+                    deletionMessage = null
+                    scope.launch {
+                        var denied = false
+                        try {
+                            withContext(Dispatchers.IO) {
+                                // Resolve aliases by file identity, never title/artist, and delete exactly the selected path.
+                                val aliases = mediaIndex.tracks.value.firstOrNull { target.url in it.referencePaths }
+                                    ?.referencePaths.orEmpty() + target.url
+                                val keys = aliases.mapTo(hashSetOf(), ::downloadFileIdentity)
+                                val related = downloadManager.downloadsFlow.value.filter { item ->
+                                    item.status == DownloadStatus.Completed &&
+                                        item.localPath?.let(::downloadFileIdentity) in keys
+                                }
+                                deleteIndexedTrackFile(target.url) { request ->
+                                    withContext(Dispatchers.Main.immediate) {
+                                        val reply = CompletableDeferred<MusicWriteDecision>()
+                                        permissionReply = reply
+                                        try {
+                                            requestMusicWrite(request)
+                                            reply.await().also { denied = !it.granted }
+                                        } finally {
+                                            permissionReply = null
+                                        }
+                                    }
+                                }
+                                related.forEach { downloadManager.verifyCompletedDownload(it.id) }
+                            }
+                            coordinator.scheduleRefresh("track_file_deleted")
+                            if (missingFile?.url == target.url) missingFile = null
+                            deletionMessage = Res.string.ryo_tracks_file_deleted
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            deletionMessage = if (denied) Res.string.ryo_tracks_delete_cancelled
+                                else Res.string.ryo_tracks_delete_failed
+                        } finally {
+                            deleting = false
+                            pendingDeletion = null
+                        }
+                    }
+                }) { Text(deleteFileLabel) }
+            }
+        ) {
+            Text(stringResource(Res.string.ryo_tracks_delete_file_confirm, target.name))
+        }
+    }
     fun trackMenuItems(row: QueueEntry, activeDownload: Boolean) = buildList {
         val online = (row as? QueueEntry.StreamingTrack)?.track
         add(AdaptiveMenuItem(Iconsax.IconsaxPlay, playMenuLabel, {
@@ -284,6 +358,11 @@ internal fun LibraryAllTracksScreen(libraryState: LibraryState) {
         add(AdaptiveMenuItem(Iconsax.IconsaxNext, nextMenuLabel, {
             scope.launch { if (jam.role.value != JamRole.Guest) queue.addAllAfterCurrent(listOf(row)) }
         }))
+        if (row is QueueEntry.LocalTrack) {
+            add(AdaptiveMenuItem(FeatherIcons.Trash2, deleteFileLabel, {
+                if (!deleting) pendingDeletion = row
+            }, enabled = !deleting))
+        }
         if (online != null && !activeDownload) {
             add(AdaptiveMenuItem(FeatherIcons.Download, downloadMenuLabel, { downloads.downloadTrack(online) }))
         }
@@ -351,6 +430,16 @@ internal fun LibraryAllTracksScreen(libraryState: LibraryState) {
             }
         }
 
+        deletionMessage?.let { message ->
+            MillenniumListTile(
+                title = { Text(stringResource(message),
+                    color = if (message == Res.string.ryo_tracks_delete_failed) AppTheme.colors.error else AppTheme.colors.onSurface) },
+                trailing = {
+                    LibraryTrackButton(FeatherIcons.X, stringResource(Res.string.common_close_dialog)) { deletionMessage = null }
+                },
+                onClick = { deletionMessage = null },
+            )
+        }
         if (saveFailed) Text(stringResource(Res.string.ryo_tracks_save_error),
             modifier = Modifier.padding(vertical = 6.dp), color = AppTheme.colors.error)
         LazyColumn(Modifier.fillMaxSize(), state = listState,

@@ -1563,4 +1563,9 @@
     <string name="ryo_artist_in_library">In library</string>
     <string name="ryo_lyrics_edit_local">Edit my lyrics</string>
     <string name="ryo_lyrics_edit_too_long">Use up to %1$d characters</string>
+    <string name="ryo_tracks_delete_file">Delete file</string>
+    <string name="ryo_tracks_delete_file_confirm">Permanently delete the file for “%1$s” from this device? Likes and playlists won’t be changed.</string>
+    <string name="ryo_tracks_file_deleted">File deleted from this device.</string>
+    <string name="ryo_tracks_delete_cancelled">File was not deleted.</string>
+    <string name="ryo_tracks_delete_failed">Couldn’t delete the file. Check whether it still exists and Ryotunes has permission.</string>
 </resources>
