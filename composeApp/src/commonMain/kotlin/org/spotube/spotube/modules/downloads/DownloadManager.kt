@@ -180,6 +180,11 @@ class DownloadManager(
     private val activeJobs = mutableMapOf<String, Job>()
 
     init {
+        scope.launch {
+            favorites.requestedLikeDownloads.collect { track ->
+                if (settingsRepository.userSettings.value.downloadOnLike) enqueue(track)
+            }
+        }
         scope.launch(Dispatchers.IO) {
             val stored = try {
                 val raw = database.localMediaDataStore.data.first()[SAVED_DOWNLOADS_KEY]
@@ -195,10 +200,6 @@ class DownloadManager(
                 restored.map { (record, exists) -> record.toItem(exists, missingMessage) }
                     .associateBy { it.id } + current
             }
-            val confirmed = restored.mapNotNull { (record, exists) ->
-                if (exists == true) record.trackId to (downloadAddedAt(record.id) ?: 0L) else null
-            }.toMap()
-            addDownloadFavorites(confirmed)
             downloadsMap.map { map ->
                 map.values.asSequence().mapNotNull { SavedDownloadRecord.fromItem(it) }
                     .toList().takeLast(MAX_PERSISTED_DOWNLOADS)
@@ -515,7 +516,7 @@ class DownloadManager(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            logger.w { "Could not mark verified downloads as favorites; will retry on next launch" }
+            logger.w { "Could not mark the completed download as a favorite" }
         }
     }
 
@@ -917,7 +918,7 @@ internal data class SavedDownloadRecord(
 internal fun DownloadItem.isMissingFile(): Boolean = status is DownloadStatus.Failed && !localPath.isNullOrBlank()
 
 /** Restored records keep no catalogue object; rebuild just enough of it so "Retry" can download again. */
-private fun DownloadItem.restoredTrack(): MetadataTrack? {
+internal fun DownloadItem.restoredTrack(): MetadataTrack? {
     val id = trackId?.takeIf { it.isNotBlank() } ?: return null
     return MetadataTrack(
         id = id, title = title, durationMs = durationMs, trackNumber = null, discNumber = null,

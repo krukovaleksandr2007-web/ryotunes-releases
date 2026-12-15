@@ -321,6 +321,21 @@ fun ArtistScreen(
                             )
                         }
 
+                        if (currentState.albums.isNotEmpty() || currentState.albumsNextPagination != null) {
+                            item {
+                                AlbumsSection(
+                                    albums = currentState.albums,
+                                    onAlbumClick = { album ->
+                                        navigationCommands.navigateTo(
+                                            Routes.Album(
+                                                album.id
+                                            )
+                                        )
+                                    },
+                                    onLoadMore = { viewModel.loadMoreAlbums() })
+                            }
+                        }
+
                         if (android) {
                             item(key = "all-artist-tracks") {
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -335,20 +350,6 @@ fun ArtistScreen(
                                         }
                                     }
                                 }
-                            }
-                        }
-                        if (currentState.albums.isNotEmpty() || currentState.albumsNextPagination != null) {
-                            item {
-                                AlbumsSection(
-                                    albums = currentState.albums,
-                                    onAlbumClick = { album ->
-                                        navigationCommands.navigateTo(
-                                            Routes.Album(
-                                                album.id
-                                            )
-                                        )
-                                    },
-                                    onLoadMore = { viewModel.loadMoreAlbums() })
                             }
                         }
 

@@ -23,11 +23,8 @@ import org.spotube.plugin_interfaces.plugin_apis.metadata.artist.MetadataArtist
 import org.spotube.plugin_interfaces.plugin_apis.metadata.common.PaginationStrategy
 import org.spotube.spotube.core.di.injectLogger
 import org.spotube.spotube.modules.library.LibraryRepository
-import org.spotube.spotube.modules.library.LibrarySourceFilter
 import org.spotube.spotube.modules.library.LibraryState
 import org.spotube.spotube.modules.library.LibraryTab
-import org.spotube.spotube.modules.library.local.LocalMediaArtist
-import org.spotube.spotube.modules.library.local.LocalMediaCollectionsRepository
 import org.spotube.spotube.modules.artist.artistLibraryKey
 import org.spotube.spotube.modules.artist.distinctCatalogArtists
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -38,6 +35,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
@@ -45,51 +45,29 @@ import org.spotube.spotube.core.i18n.getString
 import spotube.composeapp.generated.resources.Res
 import spotube.composeapp.generated.resources.common_unknown_error
 
-/** One row of the merged Artists tab: a plugin (online) artist or a synthetic local one. */
-sealed interface LibraryArtistEntry {
-    val id: String
-    val title: String
-
-    data class Online(val artist: MetadataArtist.Basic) : LibraryArtistEntry {
-        override val id: String get() = artist.id
-        override val title: String get() = artist.name
-    }
-
-    data class Local(val artist: LocalMediaArtist) : LibraryArtistEntry {
-        override val id: String get() = artist.key
-        override val title: String get() = artist.name
-    }
-}
-
 sealed interface LibraryArtistsState {
     data object Loading : LibraryArtistsState
 
     sealed interface Data : LibraryArtistsState {
         val query: String
         val onlineItems: List<MetadataArtist.Basic>
-        val localItems: List<LocalMediaArtist>
         val nextPagination: PaginationStrategy?
-        val sourceFilter: LibrarySourceFilter
         val onlineAvailable: Boolean
-        val items: List<LibraryArtistEntry>
+        val items: List<MetadataArtist.Basic>
 
         data class Loaded(
             override val query: String = "",
             override val onlineItems: List<MetadataArtist.Basic> = emptyList(),
-            override val localItems: List<LocalMediaArtist> = emptyList(),
             override val nextPagination: PaginationStrategy? = null,
-            override val sourceFilter: LibrarySourceFilter = LibrarySourceFilter.All,
             override val onlineAvailable: Boolean = false
         ) : Data {
-            override val items: List<LibraryArtistEntry> =
-                mergedArtistEntries(onlineItems, localItems, sourceFilter, query)
+            override val items: List<MetadataArtist.Basic> =
+                filterSavedArtists(onlineItems, query)
 
             fun toLoadingMore(): LoadingMore = LoadingMore(
                 query = query,
                 onlineItems = onlineItems,
-                localItems = localItems,
                 nextPagination = nextPagination,
-                sourceFilter = sourceFilter,
                 onlineAvailable = onlineAvailable
             )
         }
@@ -97,50 +75,27 @@ sealed interface LibraryArtistsState {
         data class LoadingMore(
             override val query: String = "",
             override val onlineItems: List<MetadataArtist.Basic> = emptyList(),
-            override val localItems: List<LocalMediaArtist> = emptyList(),
             override val nextPagination: PaginationStrategy? = null,
-            override val sourceFilter: LibrarySourceFilter = LibrarySourceFilter.All,
             override val onlineAvailable: Boolean = false
         ) : Data {
-            override val items: List<LibraryArtistEntry> =
-                mergedArtistEntries(onlineItems, localItems, sourceFilter, query)
+            override val items: List<MetadataArtist.Basic> =
+                filterSavedArtists(onlineItems, query)
         }
     }
 
     data class Error(val message: String) : LibraryArtistsState
 }
 
-/**
- * Online artists first, then local ones, narrowed by [sourceFilter] and [query] the way the tab
- * always filtered its online list (by artist name).
- */
-internal fun mergedArtistEntries(
-    onlineItems: List<MetadataArtist.Basic>,
-    localItems: List<LocalMediaArtist>,
-    sourceFilter: LibrarySourceFilter,
-    query: String
-): List<LibraryArtistEntry> {
+// A track listing an artist does not mean the user has followed that artist.
+internal fun filterSavedArtists(saved: List<MetadataArtist.Basic>, query: String): List<MetadataArtist.Basic> {
     val search = artistLibraryKey(query)
-    val online = if (sourceFilter == LibrarySourceFilter.Local) emptyList()
-    else distinctCatalogArtists(onlineItems).filter { artistLibraryKey(it.name).contains(search) }
-    val onlineKeys = online.mapTo(hashSetOf()) { artistLibraryKey(it.name) }
-    val local = if (sourceFilter == LibrarySourceFilter.Online) emptyList()
-    else localItems.filter { artist ->
-        val key = artistLibraryKey(artist.name)
-        key !in onlineKeys && key.contains(search) &&
-            (sourceFilter != LibrarySourceFilter.Local || artist.tracks.isNotEmpty())
-    }
-    return online.map { LibraryArtistEntry.Online(it) } +
-            local.map { entry ->
-                LibraryArtistEntry.Local(if (sourceFilter == LibrarySourceFilter.Local) entry.copy(onlineTracks = emptyList()) else entry)
-            }
+    return distinctCatalogArtists(saved).filter { artistLibraryKey(it.name).contains(search) }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class LibraryArtistsViewModel(
     private val repository: LibraryRepository,
-    private val libraryState: LibraryState,
-    private val collectionsRepository: LocalMediaCollectionsRepository
+    private val libraryState: LibraryState
 ) : ViewModel(), KoinComponent {
     private val logger by injectLogger<LibraryArtistsViewModel>()
 
@@ -150,22 +105,16 @@ class LibraryArtistsViewModel(
     private val onlineAvailable = MutableStateFlow(false)
 
     val uiState: StateFlow<LibraryArtistsState> = combine(
-        _state, libraryState.queryFlow(LibraryTab.Artists),
-        libraryState.sourceFilterFlow(LibraryTab.Artists),
-        collectionsRepository.libraryArtists, onlineAvailable
-    ) { state, query, sourceFilter, localItems, onlineAvailable ->
+        _state, libraryState.queryFlow(LibraryTab.Artists), onlineAvailable
+    ) { state, query, onlineAvailable ->
         when (state) {
             is LibraryArtistsState.Data.Loaded -> state.copy(
                 query = query,
-                sourceFilter = sourceFilter,
-                localItems = localItems,
                 onlineAvailable = onlineAvailable
             )
 
             is LibraryArtistsState.Data.LoadingMore -> state.copy(
                 query = query,
-                sourceFilter = sourceFilter,
-                localItems = localItems,
                 onlineAvailable = onlineAvailable
             )
 
@@ -177,15 +126,16 @@ class LibraryArtistsViewModel(
         viewModelScope.launch {
             combine(
                 repository.pluginManager.selectedMetadataPlugin
-                    .flatMapLatest { plugin -> plugin?.loggedInFlow ?: flowOf(false) }
+                    .flatMapLatest { plugin ->
+                        plugin?.loggedInFlow?.map { plugin to it } ?: flowOf(null to false)
+                    }
                     .distinctUntilChanged(),
                 repository.savedArtistChangesFlow
-            ) { _, _ -> }.collect {
+            ) { (_, loggedIn), _ -> loggedIn }.collectLatest { loggedIn ->
                 // The plugin flow also emits `false` while logged out or with no plugin selected,
                 // so the online list loads (as empty) even without an account; the screen shows the
                 // sign-in hint in that case.
-                onlineAvailable.value = repository.pluginManager.selectedMetadataPlugin.value
-                    ?.loggedInFlow?.value == true
+                onlineAvailable.value = loggedIn
                 loadInitialData()
             }
         }
@@ -206,6 +156,7 @@ class LibraryArtistsViewModel(
             nextPagination = result?.nextPagination
         )
     }.onFailure { e ->
+        if (e is CancellationException) throw e
         logger.e(e) { "Failed to load artists" }
         _state.value = LibraryArtistsState.Error(e.message ?: getString(Res.string.common_unknown_error))
     }
@@ -226,13 +177,12 @@ class LibraryArtistsViewModel(
             _state.value = LibraryArtistsState.Data.Loaded(
                 query = currentState.query,
                 onlineItems = currentState.onlineItems + newItems,
-                localItems = currentState.localItems,
-                nextPagination = result?.nextPagination,
-                sourceFilter = currentState.sourceFilter,
+                nextPagination = result?.nextPagination?.takeUnless { it == currentState.nextPagination },
                 onlineAvailable = currentState.onlineAvailable
             )
         }
     }.onFailure { e ->
+        if (e is CancellationException) throw e
         logger.e(e) { "Failed to load more artists" }
         _state.value = LibraryArtistsState.Error(e.message ?: getString(Res.string.common_unknown_error))
     }
@@ -243,9 +193,6 @@ class LibraryArtistsViewModel(
 
     fun onItemsVisible(lastVisibleIndex: Int?, totalItems: Int) {
         if (lastVisibleIndex != null && totalItems > 0 && lastVisibleIndex >= totalItems - 4) {
-            // Pagination is an online-only concern; a local-only view never needs another page.
-            val data = uiState.value as? LibraryArtistsState.Data
-            if (data?.sourceFilter == LibrarySourceFilter.Local) return
             viewModelScope.launch { loadMoreData() }
         }
     }

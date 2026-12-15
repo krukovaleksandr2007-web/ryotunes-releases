@@ -34,6 +34,7 @@ import org.spotube.spotube.modules.settings.LocalMediaFoldersViewModel
 import org.spotube.spotube.modules.settings.components.LocalMediaFoldersDialogHost
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.koin.compose.viewmodel.koinViewModel
+import org.spotube.spotube.modules.settings.components.SwitchSettingCard
 import org.spotube.spotube.modules.settings.components.SelectionSettingCard
 import org.spotube.spotube.modules.settings.components.SettingCardItem
 import org.spotube.spotube.resources.iconsax.Iconsax
@@ -67,6 +68,12 @@ import spotube.composeapp.generated.resources.settings_local_media_folders_subti
 import spotube.composeapp.generated.resources.settings_local_media_folders_title
 import spotube.composeapp.generated.resources.settings_section_downloads
 import spotube.composeapp.generated.resources.settings_subtitle_current
+import spotube.composeapp.generated.resources.ryo_download_like_when_saved
+import spotube.composeapp.generated.resources.ryo_download_like_when_saved_info
+import spotube.composeapp.generated.resources.ryo_download_when_liked
+import spotube.composeapp.generated.resources.ryo_download_when_liked_info
+import spotube.composeapp.generated.resources.ryo_confirm_file_deletion
+import spotube.composeapp.generated.resources.ryo_confirm_file_deletion_info
 
 internal fun LazyListScope.downloadsSection(
     settings: UserSettings,
@@ -84,6 +91,33 @@ internal fun LazyListScope.downloadsSection(
     }
     settingsSectionCard(
         items = listOf(
+            {
+                SwitchSettingCard(
+                    title = stringResource(Res.string.ryo_download_like_when_saved),
+                    subtitle = stringResource(Res.string.ryo_download_like_when_saved_info),
+                    checked = settings.likeOnDownload,
+                    onCheckedChange = { enabled -> settingsViewModel.updateSettings { copy(likeOnDownload = enabled) } },
+                    icon = { SettingsItemIcon(Iconsax.IconsaxMusicPlay, stringResource(Res.string.ryo_download_like_when_saved)) },
+                )
+            },
+            {
+                SwitchSettingCard(
+                    title = stringResource(Res.string.ryo_download_when_liked),
+                    subtitle = stringResource(Res.string.ryo_download_when_liked_info),
+                    checked = settings.downloadOnLike,
+                    onCheckedChange = { enabled -> settingsViewModel.updateSettings { copy(downloadOnLike = enabled) } },
+                    icon = { SettingsItemIcon(Iconsax.IconsaxDirectboxReceive, stringResource(Res.string.ryo_download_when_liked)) },
+                )
+            },
+            {
+                SwitchSettingCard(
+                    title = stringResource(Res.string.ryo_confirm_file_deletion),
+                    subtitle = stringResource(Res.string.ryo_confirm_file_deletion_info),
+                    checked = settings.confirmTrackFileDeletion,
+                    onCheckedChange = { enabled -> settingsViewModel.updateSettings { copy(confirmTrackFileDeletion = enabled) } },
+                    icon = { SettingsItemIcon(Iconsax.IconsaxVerticalSetting, stringResource(Res.string.ryo_confirm_file_deletion)) },
+                )
+            },
             {
                 SelectionSettingCard(
                     title = stringResource(Res.string.settings_download_storage_title),

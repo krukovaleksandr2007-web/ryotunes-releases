@@ -28,6 +28,9 @@ import org.spotube.plugin_interfaces.plugin_apis.metadata.common.PaginationStrat
 import org.spotube.plugin_interfaces.plugin_apis.metadata.track.MetadataTrack
 import org.spotube.spotube.modules.plugin.PluginManager
 import io.github.reactivecircus.cache4k.Cache
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
+import org.spotube.spotube.modules.settings.SettingsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +55,7 @@ import kotlin.time.Clock
 class SavedTracksRepository(
     val pluginManager: PluginManager,
     database: Database,
+    private val settingsRepository: SettingsRepository,
 ) {
     val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
@@ -69,6 +73,11 @@ class SavedTracksRepository(
         .stateIn(scope, SharingStarted.Eagerly, FavoriteOverrides())
 
     private val detailsKey = stringPreferencesKey("ryotunes_local_favorite_details")
+    private val likedDownloads = Channel<MetadataTrack>(Channel.UNLIMITED)
+    internal val requestedLikeDownloads = likedDownloads.receiveAsFlow()
+    private val autoLikedKey = stringSetPreferencesKey("ryotunes_auto_liked_downloads_v1")
+    internal val autoLikedDownloadIds = preferences.data.map { it[autoLikedKey].orEmpty() }
+        .stateIn(scope, SharingStarted.Eagerly, emptySet())
     private val datesKey = stringPreferencesKey("ryotunes_local_favorite_added_at_v1")
 
     private fun favoriteDates(stored: String?): Map<String, Long> =
@@ -168,24 +177,33 @@ class SavedTracksRepository(
 
     // Hearts describe favorites on this device. Never send local paths or synthetic
     // Wave IDs to the provider, nor modify the user's service library implicitly.
-    suspend fun saveTracks(ids: List<String>) = writeOverrides(ids) { local, id ->
-        local.withFavorite(id, true)
+    suspend fun saveTracks(ids: List<String>, track: MetadataTrack? = null) {
+        val added = writeOverrides(ids, track, explicitLike = true) { local, id -> local.withFavorite(id, true) }
+        requestDownloadForLike(track, added)
     }
 
-    suspend fun removeSavedTracks(ids: List<String>) = writeOverrides(ids) { local, id ->
-        local.withFavorite(id, false)
+    suspend fun removeSavedTracks(ids: List<String>) {
+        writeOverrides(ids, explicitLike = true) { local, id -> local.withFavorite(id, false) }
     }
 
-    suspend fun toggleSavedTrack(id: String, track: MetadataTrack? = null) =
-        writeOverrides(listOf(id), track) { local, key ->
+    suspend fun toggleSavedTrack(id: String, track: MetadataTrack? = null) {
+        val added = writeOverrides(listOf(id), track, explicitLike = true) { local, key ->
             local.withFavorite(key, !local.isFavorite(key, providerFavoriteIds.value))
         }
+        requestDownloadForLike(track, added)
+    }
+
+    private fun requestDownloadForLike(track: MetadataTrack?, added: Set<String>) {
+        if (track != null && track.id in added && settingsRepository.userSettings.value.downloadOnLike) {
+            likedDownloads.trySend(track)
+        }
+    }
 
     internal suspend fun saveDownloadedFavorites(
         addedAt: Map<String, Long>,
         track: MetadataTrack? = null,
     ) {
-        if (addedAt.isEmpty()) return
+        if (addedAt.isEmpty() || !settingsRepository.userSettings.value.likeOnDownload) return
         writeOverrides(addedAt.keys.toList(), track, addedAt) { local, id ->
             local.withDownloadedFavorite(id)
         }
@@ -195,12 +213,23 @@ class SavedTracksRepository(
         ids: List<String>,
         track: MetadataTrack? = null,
         addedAt: Map<String, Long> = emptyMap(),
+        explicitLike: Boolean = false,
         change: (FavoriteOverrides, String) -> FavoriteOverrides,
-    ) {
+    ): Set<String> {
         var changed = false
+        var added = emptySet<String>()
+
         preferences.edit { store ->
             val previous = store.favoriteOverrides()
             val next = ids.asSequence().filter(String::isNotBlank).fold(previous, change)
+            added = next.liked - previous.liked
+            val autoLiked = store[autoLikedKey].orEmpty()
+            val nextAutoLiked = when {
+                explicitLike -> autoLiked - ids.toSet()
+                addedAt.isNotEmpty() -> autoLiked + added
+                else -> autoLiked
+            }
+            if (autoLiked != nextAutoLiked) store[autoLikedKey] = nextAutoLiked
             if (previous != next) {
                 changed = true
                 store[likedIdsKey] = next.liked
@@ -225,6 +254,7 @@ class SavedTracksRepository(
             }
         }
         if (changed) _libraryChanges.update { it + 1 }
+        return added
     }
 
     suspend fun isSavedTracks(ids: List<String>): List<Boolean> {

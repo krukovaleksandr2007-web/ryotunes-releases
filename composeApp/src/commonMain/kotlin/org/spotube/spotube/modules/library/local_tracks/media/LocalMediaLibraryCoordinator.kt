@@ -27,6 +27,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.launch
@@ -46,6 +48,9 @@ class LocalMediaLibraryCoordinator(
     private val _cacheState = MutableStateFlow(LocalMediaCache())
     val cacheState: StateFlow<LocalMediaCache> = _cacheState.asStateFlow()
 
+    internal val suspiciousPlaybackCacheTracks: StateFlow<List<LocalMediaTrack>> =
+        cacheRepository.cacheReviewFlow.stateIn(scope, SharingStarted.Eagerly, emptyList())
+
     private var observation: LocalMediaObservation? = null
     private var periodicJob: Job? = null
     private var debouncedRefreshJob: Job? = null
@@ -62,7 +67,9 @@ class LocalMediaLibraryCoordinator(
     init {
         scope.launch {
             cacheRepository.cacheFlow.collect { cache ->
-                _cacheState.value = cache
+                val (clean, excluded) = withContext(Dispatchers.IO) { foldersConfig.splitPlaybackCache(cache) }
+                if (cache.indexedAtEpochMs >= _cacheState.value.indexedAtEpochMs) _cacheState.value = clean
+                cacheRepository.saveReviewRows(excluded)
             }
         }
 
@@ -145,8 +152,10 @@ class LocalMediaLibraryCoordinator(
                 val cache = LocalMediaCache(
                     folders = folders,
                     indexedAtEpochMs = Clock.System.now().toEpochMilliseconds())
-                cacheRepository.save(cache)
-                _cacheState.value = cache
+                val (clean, excluded) = withContext(Dispatchers.IO) { foldersConfig.splitPlaybackCache(cache) }
+                cacheRepository.saveReviewRows(excluded)
+                cacheRepository.save(clean)
+                _cacheState.value = clean
             }.onFailure { throwable ->
                 logger.w(throwable) { "Failed to discover local media. reason=$reason" }
             }

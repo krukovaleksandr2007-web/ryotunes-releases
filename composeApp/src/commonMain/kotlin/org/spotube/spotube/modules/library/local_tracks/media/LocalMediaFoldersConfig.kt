@@ -18,6 +18,8 @@
 package org.spotube.spotube.modules.library.local_tracks.media
 
 import org.spotube.spotube.core.paths.Paths
+import org.spotube.spotube.core.server.CacheManager
+import okio.Path.Companion.toPath
 import org.spotube.spotube.modules.settings.SettingsRepository
 import org.spotube.spotube.modules.settings.DownloadFolderLocation
 import org.spotube.spotube.modules.settings.downloadFolderPath
@@ -32,7 +34,32 @@ import kotlin.io.encoding.Base64
 
 class LocalMediaFoldersConfig(
     private val settingsRepository: SettingsRepository,
-    private val paths: Paths) {
+    private val paths: Paths,
+    private val cacheManager: CacheManager) {
+    // Default playback storage is exclusively app cache. A user-chosen
+    // folder can also hold their own songs: exclude only entries named in its index.
+    internal fun splitPlaybackCache(cache: LocalMediaCache): Pair<LocalMediaCache, List<LocalMediaTrack>> {
+        val privatePrefix = paths.getMusicCacheDirPath().toPath(normalize = true).toString().trimEnd('/') + "/"
+        val activeCache = cacheManager.resolveCacheDir()
+        val knownFiles = runCatching { cacheManager.readCacheIndex().entries }
+            .getOrDefault(emptyList()).mapTo(hashSetOf()) { (activeCache / it.filename).normalized().toString() }
+        val flagged = mutableListOf<LocalMediaTrack>()
+        val folders = cache.folders.mapNotNull { folder ->
+            val rows = folder.tracks.filterNot { track ->
+                val isCache = track.referencePaths.any { ref ->
+                    if (ref.startsWith("content:")) false else {
+                        val path = ref.toPath(normalize = true).toString()
+                        path.startsWith(privatePrefix) || path in knownFiles
+                    }
+                }
+                if (isCache) flagged += track
+                isCache
+            }
+            folder.copy(tracks = rows).takeIf { rows.isNotEmpty() || folder.tracks.isEmpty() }
+        }
+        return cache.copy(folders = folders) to flagged
+    }
+
     internal fun documentRoots(): List<Pair<String, PlatformFile>> {
         val settings = settingsRepository.userSettings.value
         return settings.localMediaFolders.mapNotNull { path ->
@@ -51,12 +78,7 @@ class LocalMediaFoldersConfig(
             settings.downloadFolderLocation != DownloadFolderLocation.PUBLIC -> settings.downloadFolderPath(paths)
             else -> null
         }
-        val cacheRoot = if (settings.enableMusicCaching) {
-            listOf(settings.cacheFolder ?: paths.getMusicCacheDirPath())
-        } else {
-            emptyList()
-        }
-        (listOfNotNull(downloadRoot) + settings.localMediaFolders + cacheRoot + listOf(
+        (listOfNotNull(downloadRoot) + settings.localMediaFolders + listOf(
             "${paths.getApplicationDataDirPath()}/downloads", "${paths.getApplicationCacheDirPath()}/downloads"
         ))
             .map { it.trim() }

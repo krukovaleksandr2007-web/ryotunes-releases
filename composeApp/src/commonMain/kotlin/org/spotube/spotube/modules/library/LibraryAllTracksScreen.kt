@@ -89,6 +89,7 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.spotube.millennium.composables.MillenniumButton
+import org.spotube.millennium.composables.MillenniumCheckbox
 import org.spotube.millennium.composables.MillenniumListTile
 import org.spotube.spotube.core.audioplayer.AudioPlayerQueue
 import org.spotube.spotube.core.audioplayer.QueueEntry
@@ -98,6 +99,8 @@ import org.spotube.spotube.core.ui.theming.AppTheme
 import org.spotube.spotube.resources.iconsax.Iconsax
 import org.spotube.spotube.resources.iconsax.IconsaxCheckCircle
 import org.spotube.spotube.resources.iconsax.IconsaxMusic
+import org.spotube.spotube.resources.iconsax.IconsaxHeart
+import org.spotube.spotube.resources.iconsax.IconsaxHeart2
 import org.spotube.spotube.core.jam.JamRole
 import org.spotube.spotube.core.jam.JamRoomService
 import org.spotube.spotube.modules.downloads.readableDownload
@@ -109,6 +112,7 @@ import org.spotube.spotube.modules.library.local_tracks.media.rememberMusicWrite
 import org.spotube.spotube.modules.library.local_tracks.media.LocalMediaLibraryCoordinator
 import org.spotube.spotube.modules.library.local_tracks.media.rememberLocalMediaPermissionState
 import org.spotube.spotube.modules.saved_tracks.SavedTracksRepository
+import org.spotube.spotube.modules.saved_tracks.favoriteKey
 import org.spotube.spotube.modules.saved_tracks.SavedTracksScreenState
 import org.spotube.spotube.modules.saved_tracks.SavedTracksViewModel
 import org.spotube.spotube.modules.shell.LocalAppShellBottomInset
@@ -136,6 +140,7 @@ internal fun LibraryAllTracksScreen(libraryState: LibraryState) {
     val downloadState = statusesFlow.collectAsStateWithLifecycle(emptySet())
     val favorites = koinInject<SavedTracksRepository>()
     val favoriteDetails by favorites.localFavoriteDetails.collectAsStateWithLifecycle(emptyList())
+    val favoriteIds by favorites.savedTracksIdsFlow.collectAsStateWithLifecycle()
     val favoriteDates by favorites.localFavoriteAddedAt.collectAsStateWithLifecycle(emptyMap())
     val coordinator = koinInject<LocalMediaLibraryCoordinator>()
     val settings = koinInject<SettingsRepository>()
@@ -161,17 +166,20 @@ internal fun LibraryAllTracksScreen(libraryState: LibraryState) {
     val queryFlow = remember(libraryState) { libraryState.queryFlow(LibraryTab.Tracks) }
     val query by queryFlow.collectAsStateWithLifecycle("")
     val remoteTracks = remote?.tracks.orEmpty()
-    val prepared by produceState<Pair<String, Map<String, QueueEntry>>?>(null, offline, remoteTracks, favoriteDetails, favoriteDates, query) {
+    val prepared by produceState<Pair<String, LibraryRecordingRows>?>(
+        null, offline, remoteTracks, favoriteDetails, favoriteIds, favoriteDates, query,
+    ) {
         value = query to withContext(Dispatchers.Default) {
-            buildMap {
-                filterLibraryTracks(offline, favoriteDetails, remoteTracks, query, favoriteDates).forEach { row ->
-                    val key = row.libraryKey(offline)
-                    if (key !in this) put(key, row)
-                }
-            }
+            // Older downloads may have a real like but no stored catalog card. Keep their online
+            // representation after file deletion using identity from the explicit download record.
+            val fallback = offline.downloadCatalogById.values.filter { it.id in favoriteIds }
+            projectLibraryTracks(offline, favoriteDetails, remoteTracks + fallback, query, favoriteDates)
         }
     }
-    val byKey = prepared?.takeIf { it.first == query }?.second.orEmpty()
+    val projection = prepared?.takeIf { it.first == query }?.second
+    val byKey = remember(projection, offline) {
+        projection?.entries.orEmpty().associateBy { it.libraryKey(offline) }
+    }
     val sourceFlow = remember(libraryState) { libraryState.sourceFilterFlow(LibraryTab.Tracks) }
     val sourceFilter by sourceFlow.collectAsStateWithLifecycle(LibrarySourceFilter.All)
     val offlineOnly = sourceFilter == LibrarySourceFilter.Local
@@ -291,7 +299,63 @@ internal fun LibraryAllTracksScreen(libraryState: LibraryState) {
     var permissionReply by remember { mutableStateOf<CompletableDeferred<MusicWriteDecision>?>(null) }
     val requestMusicWrite = rememberMusicWriteLauncher { permissionReply?.complete(it) }
 
+    var reviewOpen by remember { mutableStateOf(false) }
+
+    fun deleteTrackFile(target: QueueEntry.LocalTrack, dontAskAgain: Boolean = false) {
+        if (deleting) return
+        deleting = true
+        deletionMessage = null
+        scope.launch {
+            var denied = false
+            try {
+                withContext(Dispatchers.IO) {
+                    // Resolve aliases by file identity, never title/artist, and delete exactly the selected path.
+                    val aliases = mediaIndex.tracks.value.firstOrNull { target.url in it.referencePaths }
+                        ?.referencePaths.orEmpty() + target.url
+                    val keys = aliases.mapTo(hashSetOf(), ::downloadFileIdentity)
+                    val related = downloadManager.downloadsFlow.value.filter { item ->
+                        item.status == DownloadStatus.Completed && item.localPath?.let(::downloadFileIdentity) in keys
+                    }
+                    deleteIndexedTrackFile(target.url) { request ->
+                        withContext(Dispatchers.Main.immediate) {
+                            val reply = CompletableDeferred<MusicWriteDecision>()
+                            permissionReply = reply
+                            try {
+                                requestMusicWrite(request)
+                                reply.await().also { denied = !it.granted }
+                            } finally {
+                                permissionReply = null
+                            }
+                        }
+                    }
+                    related.forEach { downloadManager.verifyCompletedDownload(it.id) }
+                }
+                coordinator.scheduleRefresh("track_file_deleted")
+                if (missingFile?.url == target.url) missingFile = null
+                deletionMessage = Res.string.ryo_tracks_file_deleted
+                if (dontAskAgain) {
+                    try {
+                        settings.editSettings { it.copy(confirmTrackFileDeletion = false) }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // Deletion succeeded regardless of whether the preference could be saved.
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                deletionMessage = if (denied) Res.string.ryo_tracks_delete_cancelled
+                    else Res.string.ryo_tracks_delete_failed
+            } finally {
+                deleting = false
+                pendingDeletion = null
+            }
+        }
+    }
+
     pendingDeletion?.let { target ->
+        var dontAskAgain by remember(target.url) { mutableStateOf(false) }
         AdaptiveDialogBottomSheet(
             onDismiss = { if (!deleting) pendingDeletion = null },
             title = { Text(deleteFileLabel) },
@@ -300,54 +364,26 @@ internal fun LibraryAllTracksScreen(libraryState: LibraryState) {
                 MillenniumButton(onClick = { pendingDeletion = null }, enabled = !deleting) {
                     Text(stringResource(Res.string.common_cancel))
                 }
-                MillenniumButton(enabled = !deleting, onClick = {
-                    deleting = true
-                    deletionMessage = null
-                    scope.launch {
-                        var denied = false
-                        try {
-                            withContext(Dispatchers.IO) {
-                                // Resolve aliases by file identity, never title/artist, and delete exactly the selected path.
-                                val aliases = mediaIndex.tracks.value.firstOrNull { target.url in it.referencePaths }
-                                    ?.referencePaths.orEmpty() + target.url
-                                val keys = aliases.mapTo(hashSetOf(), ::downloadFileIdentity)
-                                val related = downloadManager.downloadsFlow.value.filter { item ->
-                                    item.status == DownloadStatus.Completed &&
-                                        item.localPath?.let(::downloadFileIdentity) in keys
-                                }
-                                deleteIndexedTrackFile(target.url) { request ->
-                                    withContext(Dispatchers.Main.immediate) {
-                                        val reply = CompletableDeferred<MusicWriteDecision>()
-                                        permissionReply = reply
-                                        try {
-                                            requestMusicWrite(request)
-                                            reply.await().also { denied = !it.granted }
-                                        } finally {
-                                            permissionReply = null
-                                        }
-                                    }
-                                }
-                                related.forEach { downloadManager.verifyCompletedDownload(it.id) }
-                            }
-                            coordinator.scheduleRefresh("track_file_deleted")
-                            if (missingFile?.url == target.url) missingFile = null
-                            deletionMessage = Res.string.ryo_tracks_file_deleted
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            deletionMessage = if (denied) Res.string.ryo_tracks_delete_cancelled
-                                else Res.string.ryo_tracks_delete_failed
-                        } finally {
-                            deleting = false
-                            pendingDeletion = null
-                        }
-                    }
-                }) { Text(deleteFileLabel) }
+                MillenniumButton(enabled = !deleting, onClick = { deleteTrackFile(target, dontAskAgain) }) {
+                    Text(deleteFileLabel)
+                }
             }
         ) {
-            Text(stringResource(Res.string.ryo_tracks_delete_file_confirm, target.name))
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(Res.string.ryo_tracks_delete_file_confirm, target.name))
+                MillenniumCheckbox(
+                    checked = dontAskAgain,
+                    onCheckedChange = { dontAskAgain = it },
+                    label = stringResource(Res.string.ryo_delete_dont_ask_again),
+                    enabled = !deleting,
+                )
+            }
         }
     }
+    if (reviewOpen) LibraryReviewDialog(coordinator, downloadManager, favoriteIds) { reviewOpen = false }
+
+    val saveFavoriteLabel = stringResource(Res.string.track_options_save_as_favorite)
+    val removeFavoriteLabel = stringResource(Res.string.track_options_remove_from_favorites)
     fun trackMenuItems(row: QueueEntry, activeDownload: Boolean) = buildList {
         val online = (row as? QueueEntry.StreamingTrack)?.track
         add(AdaptiveMenuItem(Iconsax.IconsaxPlay, playMenuLabel, {
@@ -358,9 +394,31 @@ internal fun LibraryAllTracksScreen(libraryState: LibraryState) {
         add(AdaptiveMenuItem(Iconsax.IconsaxNext, nextMenuLabel, {
             scope.launch { if (jam.role.value != JamRole.Guest) queue.addAllAfterCurrent(listOf(row)) }
         }))
+        val catalog = projection?.catalogTracksByRow?.get(row.libraryLinkKey()).orEmpty()
+        val knownId = (row as? QueueEntry.LocalTrack)?.let { offline.sourceIds[it.url] }
+        val representative = online ?: catalog.firstOrNull { it.id == knownId }
+            ?: knownId?.let { offline.downloadCatalogById[it] } ?: catalog.firstOrNull()
+        val favoriteKey = representative?.id ?: knownId ?: row.favoriteKey()
+        if (favoriteKey != null) {
+            val linkedIds = (catalog.map { it.id } + listOfNotNull(row.favoriteKey(), knownId, favoriteKey)).distinct()
+            val activeIds = linkedIds.filter { it in favoriteIds }
+            add(AdaptiveMenuItem(
+                if (activeIds.isEmpty()) Iconsax.IconsaxHeart else Iconsax.IconsaxHeart2,
+                if (activeIds.isEmpty()) saveFavoriteLabel else removeFavoriteLabel,
+                {
+                    scope.launch {
+                        if (activeIds.isEmpty()) favorites.saveTracks(listOf(favoriteKey), representative)
+                        else favorites.removeSavedTracks(activeIds)
+                    }
+                },
+            ))
+        }
         if (row is QueueEntry.LocalTrack) {
             add(AdaptiveMenuItem(FeatherIcons.Trash2, deleteFileLabel, {
-                if (!deleting) pendingDeletion = row
+                if (!deleting) {
+                    if (prefs.confirmTrackFileDeletion) pendingDeletion = row
+                    else deleteTrackFile(row)
+                }
             }, enabled = !deleting))
         }
         if (online != null && !activeDownload) {
@@ -411,6 +469,7 @@ internal fun LibraryAllTracksScreen(libraryState: LibraryState) {
                             }
                         }, enabled = canDownloadAny && query.isBlank()))
                     add(AdaptiveMenuItem(FeatherIcons.Edit2, stringResource(Res.string.ryo_tracks_edit), startEditing, enabled = canEdit))
+                    add(AdaptiveMenuItem(FeatherIcons.Clock, stringResource(Res.string.ryo_library_review_tracks), { reviewOpen = true }))
                     if (prefs.libraryTracksHidden.isNotEmpty()) add(AdaptiveMenuItem(
                         FeatherIcons.RotateCcw, stringResource(Res.string.ryo_tracks_restore), {
                             scope.launch {

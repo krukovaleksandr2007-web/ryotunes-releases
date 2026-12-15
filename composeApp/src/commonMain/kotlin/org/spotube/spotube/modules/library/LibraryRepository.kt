@@ -54,7 +54,7 @@ class LibraryRepository(
     private val albumCache =
         Cache.Builder<Pair<PluginService, PaginationStrategy>, PaginationResult<MetadataAlbum.Detailed>>().build()
     private val artistCache =
-        Cache.Builder<PaginationStrategy, PaginationResult<MetadataArtist.Detailed>>().build()
+        Cache.Builder<Pair<PluginService, PaginationStrategy>, PaginationResult<MetadataArtist.Detailed>>().build()
 
     private val savedPlaylistIds = MutableStateFlow<Set<String>>(emptySet())
     val savedPlaylistIdsFlow: StateFlow<Set<String>> = savedPlaylistIds.asStateFlow()
@@ -137,14 +137,16 @@ class LibraryRepository(
         }
 
     suspend fun savedArtists(paginationStrategy: PaginationStrategy? = null) =
-        authPlugin?.let { plugin ->
+        plugin?.takeIf { it.loggedInFlow.value }?.let { plugin ->
             artistCache.get(
-                key = paginationStrategy ?: PaginationStrategy.Offset(0, 20)
+                key = plugin to (paginationStrategy ?: PaginationStrategy.Offset(0, 20))
             ) {
                 pluginManager.withScope {
                     plugin.use {
                         val result = metadataArtistAPI.savedArtists(paginationStrategy)
-                        savedArtistIds.value += result.items.map { it.id }.toSet()
+                        if (this@LibraryRepository.plugin == plugin) {
+                            savedArtistIds.value += result.items.map { it.id }
+                        }
                         result
                     }
                 }

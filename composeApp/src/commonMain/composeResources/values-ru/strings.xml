@@ -1056,4 +1056,17 @@
     <string name="ryo_tracks_file_deleted">Файл удалён с устройства.</string>
     <string name="ryo_tracks_delete_cancelled">Файл не удалён.</string>
     <string name="ryo_tracks_delete_failed">Не удалось удалить файл. Проверь, что он ещё существует и у Ryotunes есть разрешение.</string>
+    <string name="ryo_download_like_when_saved">Лайкать при скачивании</string>
+    <string name="ryo_download_like_when_saved_info">Сердечко появится только после завершения скачивания.</string>
+    <string name="ryo_download_when_liked">Скачивать при лайке</string>
+    <string name="ryo_download_when_liked_info">Скачивает треки, которым ты поставишь лайк. Простое прослушивание не запускает скачивание.</string>
+    <string name="ryo_confirm_file_deletion">Подтверждать удаление файла</string>
+    <string name="ryo_confirm_file_deletion_info">Android всё равно может запросить разрешение на удаление чужого файла.</string>
+    <string name="ryo_delete_dont_ask_again">Больше не спрашивать</string>
+    <string name="ryo_library_review_tracks">Подозрительные записи</string>
+    <string name="ryo_library_review_cache_info">Эти файлы попали в список из кэша воспроизведения. Они больше не считаются треками медиатеки. Файлы не удалены.</string>
+    <string name="ryo_library_review_cache_empty">Подозрительных записей не найдено.</string>
+    <string name="ryo_library_review_cache_track">Кэш воспроизведения</string>
+    <string name="ryo_library_review_favorite_info">У этих старых локальных лайков в медиатеке не нашлось файла. Они могли добавиться автоматически, но могут быть и твоими лайками.</string>
+    <string name="ryo_library_review_favorite_track">Локальный лайк без файла в медиатеке</string>
 </resources>

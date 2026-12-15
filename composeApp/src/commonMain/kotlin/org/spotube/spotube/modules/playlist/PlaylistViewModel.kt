@@ -366,7 +366,7 @@ class PlaylistViewModel(
                     if (savedIds.contains(track.id)) {
                         savedTracksRepository.removeSavedTracks(listOf(track.id))
                     } else {
-                        savedTracksRepository.saveTracks(listOf(track.id))
+                        savedTracksRepository.saveTracks(listOf(track.id), track)
                     }
                 }
 

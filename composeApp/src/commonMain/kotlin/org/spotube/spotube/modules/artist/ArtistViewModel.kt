@@ -175,6 +175,8 @@ class ArtistViewModel(
         _songs.update { it.copy(loading = true, failed = false) }
         songsJob = viewModelScope.launch {
             val existingIds = _songs.value.tracks.mapTo(hashSetOf()) { it.id }
+            val undatedIds = _songs.value.tracks.filter { artistReleaseEpochMillis(it.album?.releaseDate) == null }
+                .mapTo(hashSetOf()) { it.id }
             val added = mutableListOf<MetadataTrack>()
             try {
                 // A tap fetches only a bounded batch; never crawl an entire artist catalogue
@@ -191,8 +193,15 @@ class ArtistViewModel(
                         val page = trackPages
                         val result = checkNotNull(repository.albumTracks(album.id, page))
                         for (raw in result.items) {
-                            val track = if (raw.album == null) raw.copy(album = album) else raw
-                            if (track.id.isNotBlank() && belongsToArtist(track, overview.artist) && existingIds.add(track.id)) {
+                            val track = if (artistReleaseEpochMillis(raw.album?.releaseDate) == null)
+                                raw.copy(album = album) else raw
+                            if (track.id.isBlank() || !belongsToArtist(track, overview.artist)) continue
+                            val dated = artistReleaseEpochMillis(track.album?.releaseDate) != null
+                            if (existingIds.add(track.id)) {
+                                added += track
+                                if (!dated) undatedIds += track.id
+                            } else if (dated && undatedIds.remove(track.id)) {
+                                // A top track can arrive without a date; the release can supply it later.
                                 added += track
                             }
                         }
@@ -218,7 +227,12 @@ class ArtistViewModel(
 
     private suspend fun finishSongsBatch(added: List<MetadataTrack>, failed: Boolean) {
         val current = _songs.value.tracks
-        val sorted = if (added.isEmpty()) current else withContext(Dispatchers.Default) { newestArtistSongs(current + added) }
+        val sorted = if (added.isEmpty()) current else withContext(Dispatchers.Default) {
+            val merged = (current + added).groupBy { it.id }.values.map { versions ->
+                versions.firstOrNull { artistReleaseEpochMillis(it.album?.releaseDate) != null } ?: versions.first()
+            }
+            newestArtistSongs(merged)
+        }
         _songs.update {
             it.copy(tracks = sorted, loading = false, failed = failed,
                 hasMore = pendingAlbums.isNotEmpty() || albumPages != null)
@@ -503,7 +517,7 @@ class ArtistViewModel(
                     if (savedIds.contains(track.id)) {
                         savedTracksRepository.removeSavedTracks(listOf(track.id))
                     } else {
-                        savedTracksRepository.saveTracks(listOf(track.id))
+                        savedTracksRepository.saveTracks(listOf(track.id), track)
                     }
                 }
                 is TrackOptionsAction.Download -> downloadManager.enqueue(track)

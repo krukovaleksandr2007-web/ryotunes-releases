@@ -18,6 +18,8 @@
 package org.spotube.spotube.modules.library.local_tracks.media
 
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.coroutines.flow.distinctUntilChanged
 import org.spotube.spotube.core.db.Database
 import org.spotube.spotube.core.db.DatabaseKeys
 import kotlinx.coroutines.flow.Flow
@@ -29,13 +31,28 @@ class LocalMediaCacheRepository(private val database: Database) {
         ignoreUnknownKeys = true
     }
 
-    val cacheFlow: Flow<LocalMediaCache> = database.localMediaDataStore.data.map { prefs ->
-        prefs[DatabaseKeys.LOCAL_MEDIA_CACHE_STATE_KEY]?.let { raw ->
-            runCatching {
-                json.decodeFromString<LocalMediaCache>(raw)
-            }.getOrDefault(LocalMediaCache())
-        } ?: LocalMediaCache()
+    private val cacheReviewKey = stringPreferencesKey("ryotunes_playback_cache_review_v1")
+    internal val cacheReviewFlow: Flow<List<LocalMediaTrack>> = database.localMediaDataStore.data
+        .map { it[cacheReviewKey] }.distinctUntilChanged().map(::reviewRows)
+
+    private fun reviewRows(raw: String?): List<LocalMediaTrack> = raw?.let {
+        runCatching { json.decodeFromString<List<LocalMediaTrack>>(it) }.getOrDefault(emptyList())
+    }.orEmpty()
+
+    internal suspend fun saveReviewRows(rows: List<LocalMediaTrack>) {
+        if (rows.isEmpty()) return
+        database.localMediaDataStore.edit { prefs ->
+            val combined = (rows + reviewRows(prefs[cacheReviewKey])).distinctBy { it.path }
+                .take(500).map { it.copy(coverBytes = null, aliases = emptySet()) }
+            prefs[cacheReviewKey] = json.encodeToString(combined)
+        }
     }
+
+    val cacheFlow: Flow<LocalMediaCache> = database.localMediaDataStore.data
+        .map { it[DatabaseKeys.LOCAL_MEDIA_CACHE_STATE_KEY] }.distinctUntilChanged().map { raw ->
+            raw?.let { runCatching { json.decodeFromString<LocalMediaCache>(it) }.getOrDefault(LocalMediaCache()) }
+                ?: LocalMediaCache()
+        }
 
     suspend fun save(cache: LocalMediaCache) {
         val bounded = boundCacheCovers(cache)

@@ -15,13 +15,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.composeunstyled.Text
+import org.spotube.plugin_interfaces.plugin_apis.metadata.artist.MetadataArtist
 import org.spotube.spotube.core.ui.component.ArtistCard
 import org.spotube.spotube.core.ui.component.ErrorDisplay
-import org.spotube.spotube.core.ui.component.LocalArtistCard
 import org.spotube.spotube.core.ui.component.cards.AvatarCard
 import org.spotube.spotube.modules.library.LibraryMediaCollection
 import org.spotube.spotube.modules.library.LibraryOnlineHint
-import org.spotube.spotube.modules.library.LibrarySourceFilter
 import org.spotube.spotube.modules.library.LibraryViewMode
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
@@ -58,37 +57,16 @@ fun LibraryArtistsScreen(
                                 Res.string.library_artists_no_results,
                                 data.query
                             )
-                            else stringResource(
-                                if (data.sourceFilter == LibrarySourceFilter.Local)
-                                    Res.string.library_artists_empty_local
-                                else Res.string.library_artists_empty
-                            )
+                            else stringResource(Res.string.library_artists_empty)
                         )
                     }
-                } else LibraryMediaCollection<LibraryArtistEntry>(
-                    items = data?.items.orEmpty(), itemKey = {
-                        when (it) {
-                            is LibraryArtistEntry.Online -> "catalog:" + it.id
-                            is LibraryArtistEntry.Local -> "library:" + it.id
-                        }
-                    }, viewMode = viewMode,
+                } else LibraryMediaCollection<MetadataArtist.Basic>(
+                    items = data?.items.orEmpty(), itemKey = { it.id }, viewMode = viewMode,
                     loading = current is LibraryArtistsState.Loading,
                     loadingMore = current is LibraryArtistsState.Data.LoadingMore,
                     onViewportChanged = viewModel::onItemsVisible,
                     itemContent = { item, list ->
-                        when (item) {
-                            is LibraryArtistEntry.Online -> ArtistCard(
-                                item.artist,
-                                Modifier.fillMaxWidth(),
-                                listMode = list
-                            )
-
-                            is LibraryArtistEntry.Local -> LocalArtistCard(
-                                item.artist,
-                                Modifier.fillMaxWidth(),
-                                listMode = list
-                            )
-                        }
+                        ArtistCard(item, Modifier.fillMaxWidth(), listMode = list)
                     },
                     skeleton = { list ->
                         AvatarCard(

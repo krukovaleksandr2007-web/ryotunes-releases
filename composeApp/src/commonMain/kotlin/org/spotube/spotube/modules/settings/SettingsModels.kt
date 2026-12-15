@@ -102,6 +102,9 @@ data class UserSettings(
     val jamDeviceKey: String = "",
 
     // Downloads
+    val likeOnDownload: Boolean = true,
+    val downloadOnLike: Boolean = false,
+    val confirmTrackFileDeletion: Boolean = true,
     val overloadedDownloadFolder: String? = null, // When null, uses downloadFolderLocation
     val downloadFolderLocation: DownloadFolderLocation = DownloadFolderLocation.PUBLIC,
     val localMediaFolders: List<String> = emptyList(),
