@@ -1014,7 +1014,7 @@
     <string name="ryo_tracks_save_error">Не удалось сохранить список. Попробуй ещё раз.</string>
     <string name="ryo_pair_spotify_youtube">Spotify + YouTube</string>
     <string name="ryo_pair_spotify_youtube_hint">Поиск в обоих каталогах, Spotify первым. Звук идёт через YouTube: установленный плагин Spotify умеет только искать. Войти в Spotify можно ниже.</string>
-    <string name="ryo_pair_selected">Оба источника выбраны</string>
+    <string name="ryo_pair_selected">Связка каталога и звука настроена</string>
     <string name="ryo_pair_enable">Включить вместе</string>
     <string name="ryo_catalog_parallel_spotify_first">Оба каталога · Spotify первым</string>
     <string name="ryo_source_found_in">Найдено в %1$s</string>
@@ -1069,4 +1069,14 @@
     <string name="ryo_library_review_cache_track">Кэш воспроизведения</string>
     <string name="ryo_library_review_favorite_info">У этих старых локальных лайков в медиатеке не нашлось файла. Они могли добавиться автоматически, но могут быть и твоими лайками.</string>
     <string name="ryo_library_review_favorite_track">Локальный лайк без файла в медиатеке</string>
+    <string name="ryo_source_catalog_role">Только каталог · не воспроизводит звук</string>
+    <string name="ryo_source_not_installed">Плагин не установлен</string>
+    <string name="ryo_source_not_selected">Установлен · не основной каталог</string>
+    <string name="ryo_source_checking">Проверка плагина…</string>
+    <string name="ryo_source_ready">Плагин готов · вход не нужен</string>
+    <string name="ryo_source_sign_in_required">Требуется вход</string>
+    <string name="ryo_source_signed_in">Плагин подтвердил вход</string>
+    <string name="ryo_source_unavailable">Не удалось запустить или проверить плагин</string>
+    <string name="ryo_source_not_configured">Источник не выбран</string>
+    <string name="ryo_source_select_catalog">Сделать основным каталогом</string>
 </resources>

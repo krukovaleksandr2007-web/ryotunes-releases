@@ -1,5 +1,7 @@
 package org.spotube.spotube.modules.home
 
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.selects.select
 import kotlinx.serialization.Serializable
 import kotlinx.datetime.LocalDate
 import kotlin.random.Random
@@ -22,7 +24,11 @@ internal data class WavePreferences(
     fun resetFilters() = copy(mood = "", genre = "", activity = "", language = "", familiar = 20, recentOnly = false)
     fun startersList(): List<String> = starters.split(',').map(String::trim).filter(String::isNotBlank).take(6)
     fun blocks(title: String, artists: List<String>): Boolean =
-        songKey(title, artists) in hiddenSongs || artists.any { waveKey(it) in hiddenArtists }
+        songKey(title, artists) in hiddenSongs || waveDedupeKey(title, artists) in hiddenSongs ||
+            artists.any { candidate ->
+                val key = waveArtistKey(candidate)
+                key.isNotEmpty() && hiddenArtists.any { waveArtistKey(it) == key }
+            }
 }
 
 internal fun isRecentWaveRelease(date: String?, today: LocalDate): Boolean {
@@ -170,3 +176,18 @@ internal fun waveProviderTrackId(source: WaveProvider, id: String): String? =
 internal fun waveProviderOrder(last: WaveProvider?): List<WaveProvider> =
     if (last == WaveProvider.SPOTIFY) listOf(WaveProvider.YOUTUBE, WaveProvider.SPOTIFY)
     else listOf(WaveProvider.SPOTIFY, WaveProvider.YOUTUBE)
+
+
+internal data class WaveRadioPage<T>(val tracks: List<T>, val remainingSeeds: List<String>)
+
+/** Use whichever radio page becomes available first; the other request stays active. */
+internal suspend fun <T> awaitWaveProvider(
+    requests: Map<WaveProvider, Deferred<WaveRadioPage<T>>>,
+): Pair<WaveProvider, WaveRadioPage<T>> {
+    require(requests.isNotEmpty())
+    return select {
+        requests.forEach { (provider, result) ->
+            result.onAwait { page -> provider to page }
+        }
+    }
+}

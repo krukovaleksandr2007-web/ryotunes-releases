@@ -581,7 +581,7 @@ fun AppExpandedPlayer(
                         )
                     }
                     PlayerHeartButton(audioPlayerQueue, savedTracksViewModel,
-                        style = MillenniumIconButtonStyle.Quiet, unlikedTint = softWhite, likedTint = softAccent)
+                        style = MillenniumIconButtonStyle.Quiet)
                 }
                 currentWaveLabel?.version?.let { version ->
                     Text("YouTube · $version", color = dimWhite, style = AppTheme.typography.labelSmall)

@@ -182,8 +182,6 @@ fun AppFloatingPlayer(
                 audioPlayerQueue = audioPlayerQueue,
                 savedTracksViewModel = savedTracksViewModel,
                 style = if (mobile) MillenniumIconButtonStyle.Quiet else MillenniumIconButtonStyle.Secondary,
-                unlikedTint = if (mobile) Color.White else null,
-                likedTint = if (mobile) AppTheme.colors.primary else null,
             )
         }
     )

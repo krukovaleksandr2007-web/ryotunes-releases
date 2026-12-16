@@ -1,6 +1,8 @@
 package org.spotube.spotube.modules.home
 
 import kotlin.random.Random
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -144,5 +146,30 @@ class PersonalWaveRulesTest {
         assertNull(waveProviderTrackId(WaveProvider.SPOTIFY, youtube))
         assertNull(waveProviderTrackId(WaveProvider.YOUTUBE, spotify))
         assertNull(waveProviderTrackId(WaveProvider.YOUTUBE, "wave-synthetic-id"))
+    }
+    @Test fun hiddenSongRemainsHiddenAcrossLiveAndRemasteredVersions() {
+        val original = WavePreferences(hiddenSongs = setOf(waveDedupeKey("Песня", listOf("Дора"))))
+        assertTrue(original.blocks("Песня (Live)", listOf("Дора - Topic")))
+        assertTrue(original.blocks("Дора — Песня - Remastered 2011", listOf("Дора VEVO")))
+        assertFalse(original.blocks("Другая песня", listOf("Дора")))
+        val hiddenFromAlternate = WavePreferences(hiddenSongs = setOf(waveDedupeKey("Песня (Live)", listOf("Дора"))))
+        assertTrue(hiddenFromAlternate.blocks("Песня", listOf("Дора")))
+    }
+
+    @Test fun hiddenArtistMatchesLegacyChannelAliasesButNotBlankCredits() {
+        val prefs = WavePreferences(hiddenArtists = setOf("дора topic", ""))
+        assertTrue(prefs.blocks("Трек", listOf("Другой артист", "Дора Official")))
+        assertFalse(prefs.blocks("Трек", listOf("Другой артист", "")))
+    }
+
+    @Test fun workingProviderWinsWithoutWaitingForOrCancellingSlowProvider() = runTest {
+        val slow = CompletableDeferred<WaveRadioPage<String>>()
+        val fast = CompletableDeferred(WaveRadioPage(listOf("track"), listOf("next-seed")))
+        val result = awaitWaveProvider(mapOf(WaveProvider.SPOTIFY to slow, WaveProvider.YOUTUBE to fast))
+        assertEquals(WaveProvider.YOUTUBE, result.first)
+        assertEquals(listOf("track"), result.second.tracks)
+        assertFalse(slow.isCompleted)
+        slow.complete(WaveRadioPage(emptyList(), emptyList()))
+        assertTrue(awaitWaveProvider(mapOf(WaveProvider.SPOTIFY to slow)).second.tracks.isEmpty())
     }
 }

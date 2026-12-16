@@ -103,7 +103,20 @@ class StreamingUrlRepository(
     }
 
     private val inFlightMutex = Mutex()
-    private val inFlight = mutableMapOf<String, InFlightResolve>()
+    private data class ResolveKey(
+        val trackId: String,
+        val forceRefresh: Boolean,
+        val plugin: org.spotube.spotube.core.zipline.PluginService?,
+        val format: AudioFormat,
+        val quality: AudioQuality,
+    )
+    private val inFlight = mutableMapOf<ResolveKey, InFlightResolve>()
+
+    private fun resolveKey(track: MetadataTrack, forceRefresh: Boolean): ResolveKey {
+        val settings = settingsRepository.userSettings.value
+        return ResolveKey(track.id, forceRefresh, pluginManager.selectedAudioPlugin.value,
+            settings.streamingMusicFormat, settings.streamingMusicQuality)
+    }
 
     suspend fun resolveStreamInfo(
         trackId: String,
@@ -127,7 +140,7 @@ class StreamingUrlRepository(
     ): StreamInfo? {
         // Downloads use their own preferences and never share playback's cache entry.
         if (request != null) return resolveStreamInfoNow(track, forceRefresh, request, streamUrlCacheTtlMs)
-        return coalesced("${track.id}|$forceRefresh") {
+        return coalesced(resolveKey(track, forceRefresh)) {
             resolveStreamInfoNow(track, forceRefresh, null, streamUrlCacheTtlMs)
         }
     }
@@ -139,7 +152,7 @@ class StreamingUrlRepository(
      * bytes, and a stale URL is replaced by the proxy's existing refresh-on-4xx path.
      */
     suspend fun preResolveStreamInfo(track: MetadataTrack): StreamInfo? =
-        coalesced("${track.id}|false") {
+        coalesced(resolveKey(track, false)) {
             resolveStreamInfoNow(track, false, null, PRELOAD_URL_TTL.inWholeMilliseconds)
         }
 
@@ -149,7 +162,7 @@ class StreamingUrlRepository(
      * plugin search). Callers wait on the shared result; when the last waiter is cancelled
      * (skip, queue change) the shared work is cancelled too, so a stale preload never keeps running.
      */
-    private suspend fun coalesced(key: String, work: suspend () -> StreamInfo?): StreamInfo? {
+    private suspend fun coalesced(key: ResolveKey, work: suspend () -> StreamInfo?): StreamInfo? {
         var joined = false
         val entry = inFlightMutex.withLock {
             val running = inFlight[key]
@@ -178,7 +191,7 @@ class StreamingUrlRepository(
                 InFlightResolve(result, job).also { inFlight[key] = it }
             }
         }
-        if (joined) logger.d { "[Resolve $key] joined the running resolve instead of starting another" }
+        if (joined) logger.d { "[Resolve ${key.trackId}] joined the running resolve instead of starting another" }
         try {
             return entry.result.await()
         } finally {
@@ -266,6 +279,7 @@ class StreamingUrlRepository(
                 null
             }
 
+            if (pluginManager.selectedAudioPlugin.value !== audioPlugin) return null
             if (stream != null) {
                 logger.d { "Resolved stream for track $trackId using cached source" }
                 val resolvedStream = select(stream, "matched source ${source.id}")
@@ -292,6 +306,7 @@ class StreamingUrlRepository(
             return null
         }
 
+        if (pluginManager.selectedAudioPlugin.value !== audioPlugin) return null
         if (sources.isEmpty()) {
             logger.w { "No stream candidates found for track $trackId" }
             return null
@@ -311,6 +326,7 @@ class StreamingUrlRepository(
                 logger.w(failure) { "Unplayable match ${src.id} for track $trackId; trying the next source" }
                 continue
             }
+            if (pluginManager.selectedAudioPlugin.value !== audioPlugin) return null
             for (stream in streams) {
                 val resolvedStream = select(stream, "track lookup -> ${stream.id}") ?: continue
                 // Remember only a candidate whose stream can actually be selected.
@@ -539,6 +555,10 @@ internal fun AudioStream.describeForLog(): String = when (this) {
 internal fun urlSummary(url: String): String = runCatching {
     val parsed = io.ktor.http.Url(url)
     val keys = listOf("itag", "mime", "clen", "dur")
-    val params = keys.mapNotNull { key -> parsed.parameters[key]?.let { "$key=$it" } }
-    "url=${parsed.host}${parsed.encodedPath.take(40)}" + if (params.isEmpty()) "" else " ${params.joinToString(" ")}"
-}.getOrDefault("url=<unparseable ${url.take(60)}>")
+    val numeric = Regex("[0-9.]{1,20}")
+    val mime = Regex("audio/[A-Za-z0-9.+-]{1,24}")
+    val params = keys.mapNotNull { key ->
+        parsed.parameters[key]?.takeIf(if (key == "mime") mime::matches else numeric::matches)?.let { "$key=$it" }
+    }
+    "host=${parsed.host}" + if (params.isEmpty()) "" else " ${params.joinToString(" ")}"
+}.getOrDefault("url=<unparseable>")

@@ -27,6 +27,8 @@ import io.github.vinceglb.filekit.readBytes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -38,6 +40,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -51,10 +54,6 @@ import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import org.spotube.spotube.modules.settings.SettingsRepository
 import org.spotube.spotube.modules.search.TrackSearchOrder
-
-data class PluginAuthState(
-    val requiresAuth: Boolean = false,
-    val isLoggedIn: Boolean = false)
 
 data class PluginListItem(
     val plugin: PluginEntry,
@@ -310,32 +309,42 @@ class PluginViewModel(
 
     private fun pluginAuthFlow(plugin: PluginEntry): Flow<PluginAuthState> {
         return combine(pluginManager.state, pluginManager.ziplineServices) { state, services ->
-            val data = state as? PluginManagerStates.Data
-            val ability = data?.selectedPlugins?.entries
-                ?.firstOrNull { (_, selected) -> selected.id == plugin.id }
-                ?.key
-            ability?.let { services?.get(it) }
+            val selected = (state as? PluginManagerStates.Data)?.selectedPlugins.orEmpty()
+            val active = selected.values.any { it.id == plugin.id }
+            val service = services?.values?.firstOrNull { it?.pluginId == plugin.id }
+            active to service
         }.distinctUntilChanged()
-            .flatMapLatest { service ->
-                if (service == null) return@flatMapLatest flowOf(PluginAuthState())
+            .flatMapLatest { (active, service) ->
+                if (!active) return@flatMapLatest flowOf(PluginAuthState())
                 flow {
-                    val requiresAuth = try {
-                        service.use { coreAPI.requiresAuthentication }
-                    } catch (e: Exception) {
-                        if (e is CancellationException) throw e
-                        // Service may have been stopped/closed concurrently when the
-                        // plugin selection changed. Fall back to a default state and wait
-                        // for the next service emission.
-                        false
+                    emit(PluginAuthState(observation = PluginObservation.Checking))
+                    if (service == null) {
+                        // A missing runtime is normal just after selecting. Let a later ready
+                        // emission cancel this wait instead of flashing a red error on startup.
+                        delay(6_000)
+                        emit(PluginAuthState(observation = PluginObservation.Unavailable))
+                        return@flow
                     }
-                    emit(PluginAuthState(requiresAuth = requiresAuth, isLoggedIn = false))
-                    if (requiresAuth) {
-                        service.loggedInFlow.collect { loggedIn ->
-                            emit(PluginAuthState(requiresAuth = true, isLoggedIn = loggedIn))
+                    val requiresAuth = try {
+                        withTimeoutOrNull(6_000) { service.use { coreAPI.requiresAuthentication } }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (requiresAuth == null) {
+                        emit(PluginAuthState(observation = PluginObservation.Unavailable))
+                    } else if (requiresAuth) {
+                        service.loggedInFlow.collect { signedIn ->
+                            emit(PluginAuthState(
+                                requiresAuth = true, isLoggedIn = signedIn,
+                                observation = PluginObservation.Running))
                         }
+                    } else {
+                        emit(PluginAuthState(observation = PluginObservation.Running))
                     }
                 }
-            }
+            }.onStart { emit(PluginAuthState()) }
     }
 
     private fun getLogoPath(pluginId: String): Path? {

@@ -50,7 +50,7 @@ val bundleId = "org.spotube.spotube"
 val version = "6.2.0"
 // Set to N to release <version>-beta.N (same app id, icons and name as stable); null for a plain stable release.
 // Installer metadata (packageVersion) must stay numeric, so it keeps using plain `version`.
-val betaNumber: Int? = providers.gradleProperty("ryotunesBeta").orNull?.toIntOrNull() ?: 24
+val betaNumber: Int? = providers.gradleProperty("ryotunesBeta").orNull?.toIntOrNull() ?: 45
 val ryotunesUpdateTest = providers.gradleProperty("ryotunesUpdateTest").orNull == "true"
 val ryotunesReleaseChannel = providers.gradleProperty("ryotunesReleaseChannel")
     .orElse("krukovaleksandr2007-web/ryotunes-releases")

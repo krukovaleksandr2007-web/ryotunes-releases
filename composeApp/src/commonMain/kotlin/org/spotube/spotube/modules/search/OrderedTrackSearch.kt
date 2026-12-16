@@ -37,6 +37,7 @@ import org.spotube.spotube.core.ui.theming.AppIcon
 import org.spotube.spotube.core.ui.component.AdaptiveDropdownBottomSheet
 import org.spotube.spotube.core.ui.component.AdaptiveMenuItem
 import org.spotube.spotube.core.ui.component.FavoriteHeartIcon
+import org.spotube.spotube.core.ui.component.favoriteTrackMenuItem
 import org.spotube.spotube.core.ui.component.MusicFailure
 import org.spotube.spotube.core.ui.component.musicFailure
 import org.spotube.spotube.core.navigation.NavigationCommands
@@ -46,8 +47,6 @@ import org.spotube.spotube.resources.iconsax.Iconsax
 import org.spotube.spotube.resources.iconsax.Iconsax3DotsMore
 import org.spotube.spotube.resources.iconsax.IconsaxCheckCircle
 import org.spotube.spotube.resources.iconsax.IconsaxDirectboxReceive
-import org.spotube.spotube.resources.iconsax.IconsaxHeart
-import org.spotube.spotube.resources.iconsax.IconsaxHeart2
 import org.spotube.millennium.composables.MillenniumIconButton
 import org.spotube.millennium.composables.MillenniumIconButtonStyle
 import org.spotube.spotube.modules.plugin.PluginAbility
@@ -88,7 +87,14 @@ internal suspend fun searchInOrder(
     return OrderedSearchOutcome(null, emptyList(), anyAvailable)
 }
 
-internal data class CatalogTrack(val catalog: TrackCatalog, val track: MetadataTrack)
+internal data class CatalogTrack(
+    val catalog: TrackCatalog,
+    val track: MetadataTrack,
+    val matches: Map<TrackCatalog, Set<String>> = emptyMap(),
+) {
+    val recordingIds: List<String> get() = (listOf(track.id) + matches.values.flatten()).filter(String::isNotBlank).distinct()
+    val catalogs: Set<TrackCatalog> get() = setOf(catalog) + matches.keys
+}
 internal data class ParallelSearchOutcome(val rows: List<CatalogTrack>, val anyAvailable: Boolean)
 
 internal suspend fun PluginManager.confirmYoutubeSearchBatch(
@@ -100,9 +106,8 @@ internal suspend fun PluginManager.confirmYoutubeSearchBatch(
     return withContext(Dispatchers.Default) { tracks.map { confirmYoutubeArtistCredits(it, credits) } }
 }
 
-private val mergeSeparators = Regex("[^\\p{L}\\p{N}]+")
-private fun normalizedMusicName(text: String): String =
-    mergeSeparators.replace(text.lowercase().replace('ё', 'е'), " ").trim()
+private fun MetadataTrack.searchRecordingKey() =
+    SearchRecordingKey(title, artists.map { it.name }, durationMs, explicit, isrcCode)
 
 /** Search independently, merge in priority order, never let response speed determine priority. */
 internal suspend fun searchBothCatalogs(
@@ -111,29 +116,36 @@ internal suspend fun searchBothCatalogs(
 ): ParallelSearchOutcome = coroutineScope {
     val batches = order.map { catalog -> async { catalog to search(catalog) } }.awaitAll()
     withContext(Dispatchers.Default) {
-    val rows = mutableListOf<CatalogTrack>()
-    val spotify = batches.firstOrNull { it.first == TrackCatalog.Spotify }?.second.orEmpty()
-    for ((catalog, tracks) in batches) {
-        for (rawTrack in tracks.orEmpty()) {
-            val track = if (catalog == TrackCatalog.YouTubeMusic) confirmYoutubeArtistCredits(rawTrack, spotify) else rawTrack
-            val duplicate = rows.any { row ->
-                val prior = row.track
-                if (row.catalog == catalog) prior.id == track.id
-                else if (!prior.isrcCode.isNullOrBlank() && !track.isrcCode.isNullOrBlank())
-                    prior.isrcCode.equals(track.isrcCode, ignoreCase = true)
-                else {
-                    val artist = normalizedMusicName(track.artists.firstOrNull()?.name.orEmpty())
-                    artist.isNotEmpty() &&
-                        artist == normalizedMusicName(prior.artists.firstOrNull()?.name.orEmpty()) &&
-                        normalizedMusicName(track.title) == normalizedMusicName(prior.title) &&
-                        track.durationMs > 0 && prior.durationMs > 0 &&
-                        kotlin.math.abs(track.durationMs - prior.durationMs) <= 3_000
+        data class Candidate(var row: CatalogTrack, val keys: MutableList<SearchRecordingKey>)
+        val rows = mutableListOf<Candidate>()
+        val spotify = batches.firstOrNull { it.first == TrackCatalog.Spotify }?.second.orEmpty()
+        for ((catalog, tracks) in batches) {
+            for (rawTrack in tracks.orEmpty()) {
+                // Inferred display credits are not proof for deduplication.
+                if (rawTrack.id.isNotBlank() && rows.any { candidate ->
+                        (candidate.row.catalog == catalog && candidate.row.track.id == rawTrack.id) ||
+                            rawTrack.id in candidate.row.matches[catalog].orEmpty()
+                    }) continue
+                val recording = rawTrack.searchRecordingKey()
+                // Length tolerances aren't transitive. Only attach an alternate when it
+                // matches every recording on a single row, not just one prior alias.
+                val match = rawTrack.id.takeIf(String::isNotBlank)?.let { rows.filter { candidate ->
+                    candidate.row.catalog != catalog &&
+                        candidate.keys.all { sameRecordingInSearch(it, recording) }
+                }.singleOrNull() }
+                if (match != null) {
+                    val matches = match.row.matches
+                    match.row = match.row.copy(matches = matches + (catalog to (matches[catalog].orEmpty() + rawTrack.id)))
+                    match.keys += recording
+                } else {
+                    val display = if (catalog == TrackCatalog.YouTubeMusic) {
+                        confirmYoutubeArtistCredits(rawTrack, spotify)
+                    } else rawTrack
+                    rows += Candidate(CatalogTrack(catalog, display), mutableListOf(recording))
                 }
             }
-            if (!duplicate) rows += CatalogTrack(catalog, track)
         }
-    }
-    ParallelSearchOutcome(rows, batches.any { it.second != null })
+        ParallelSearchOutcome(rows.map { it.row }, batches.any { it.second != null })
     }
 }
 
@@ -186,13 +198,13 @@ internal fun TrackCatalogOrderPicker(selected: TrackSearchOrder, onSelect: (Trac
 internal fun OrderedTrackResults(
     query: String,
     order: TrackSearchOrder,
-    onPlay: (MetadataTrack) -> Unit,
+    onPlay: (CatalogTrack) -> Unit,
     savedTrackIds: Set<String>,
     downloadStatus: (String) -> DownloadStatus?,
     onFavorite: (MetadataTrack) -> Unit,
     onDownload: (MetadataTrack) -> Unit,
     modifier: Modifier = Modifier,
-    audioPluginId: String? = null,
+
 ) {
     val manager = koinInject<PluginManager>()
     val navigation = koinInject<NavigationCommands>()
@@ -248,7 +260,8 @@ internal fun OrderedTrackResults(
         }
     } else {
         LazyColumn(modifier, contentPadding = PaddingValues(bottom = inset + 12.dp)) {
-            items(current.rows, key = { "${it.catalog.name}:${it.track.id}" }) { (catalog, track) ->
+            items(current.rows, key = { "${it.catalog.name}:${it.track.id}" }) { row ->
+                val (catalog, track) = row
                 MillenniumListTile(
                     title = { Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     subtitle = { Text(track.artists.joinToString { it.name }.ifBlank { stringResource(Res.string.media_unknown_artist) }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -256,9 +269,10 @@ internal fun OrderedTrackResults(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             val liked = track.id in savedTrackIds
                             val status = downloadStatus(track.id)
-                            val alreadyDownloaded = status == DownloadStatus.Completed
+                            val alreadyDownloaded = row.recordingIds.any { downloadStatus(it) == DownloadStatus.Completed }
                             val downloading = status == DownloadStatus.Queued || status == DownloadStatus.Downloading
-                            TrackPlaybackBadge(alreadyDownloaded, audioPluginId, catalog)
+                            if (alreadyDownloaded) TrackPlaybackBadge(true, null)
+                            row.catalogs.forEach { foundIn -> TrackPlaybackBadge(false, null, foundIn) }
                             if (liked) {
                                 FavoriteHeartIcon(
                                     liked = true,
@@ -267,8 +281,9 @@ internal fun OrderedTrackResults(
                             }
                             AdaptiveDropdownBottomSheet(
                                 items = listOf(
-                                    AdaptiveMenuItem(
-                                        icon = if (liked) Iconsax.IconsaxHeart2 else Iconsax.IconsaxHeart,
+                                    favoriteTrackMenuItem(
+                                        identity = "${catalog.name}:${track.id}",
+                                        liked = liked,
                                         label = stringResource(if (liked) Res.string.track_options_remove_from_favorites else Res.string.track_options_save_as_favorite),
                                         onClick = { onFavorite(track) }),
                                     AdaptiveMenuItem(
@@ -288,7 +303,7 @@ internal fun OrderedTrackResults(
                                 })
                         }
                     },
-                    onClick = { onPlay(track) })
+                    onClick = { onPlay(row) })
             }
         }
     }

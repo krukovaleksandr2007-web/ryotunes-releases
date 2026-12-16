@@ -212,7 +212,6 @@ fun SearchScreen(viewModel: SearchScreenViewModel = koinViewModel()) {
     val pluginManager = koinInject<PluginManager>()
     val pluginState by pluginManager.state.collectAsStateWithLifecycle()
     val plugin = (pluginState as? PluginManagerStates.Data)?.selectedPlugins?.get(PluginAbility.METADATA)
-    val audioPluginId = (pluginState as? PluginManagerStates.Data)?.selectedPlugins?.get(PluginAbility.AUDIO)?.id
     val selectedCatalog = TrackCatalog.entries.firstOrNull {
         it.pluginName.equals(plugin?.name, ignoreCase = true) && it.author == plugin?.author
     }
@@ -284,17 +283,21 @@ fun SearchScreen(viewModel: SearchScreenViewModel = koinViewModel()) {
     val keyboard = LocalSoftwareKeyboardController.current
     DisposableEffect(Unit) { onDispose { keyboard?.hide() } }
 
-    fun playSingleTrack(track: MetadataTrack) {
-        scope.launch {
-            val download = offlineDownloads[track.id]
-            val localPath = download?.localPath
-            val playableOffline = if (download != null && localPath != null &&
-                withContext(Dispatchers.IO) { readableDownload(localPath) != false }) {
-                QueueEntry.LocalTrack(download.title, listOf(download.artists), download.durationMs, download.album, url = localPath)
-            } else {
-                if (download != null) downloadsViewModel.verifyCompletedDownload(download.id)
-                null
+    var playSelection by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun playRecording(track: MetadataTrack, recordingIds: List<String>) {
+        playSelection?.cancel()
+        playSelection = scope.launch {
+            val downloads = recordingIds.mapNotNull(offlineDownloads::get)
+            val playableOffline = withContext(Dispatchers.IO) {
+                downloads.firstNotNullOfOrNull { download ->
+                    val path = download.localPath ?: return@firstNotNullOfOrNull null
+                    if (readableDownload(path) == true)
+                        QueueEntry.LocalTrack(download.title, track.artists.map { it.name }.ifEmpty { listOf(download.artists) },
+                            download.durationMs, download.album, url = path)
+                    else null
+                }
             }
+            if (playableOffline == null) downloads.forEach { downloadsViewModel.verifyCompletedDownload(it.id) }
             audioPlayerQueue.load(
                 entries = listOf(playableOffline ?: QueueEntry.StreamingTrack(track = track, url = "")),
                 autoPlay = true,
@@ -303,6 +306,8 @@ fun SearchScreen(viewModel: SearchScreenViewModel = koinViewModel()) {
             )
         }
     }
+
+    fun playSingleTrack(track: MetadataTrack) = playRecording(track, listOf(track.id))
 
     fun handleTrackOptionsAction(track: MetadataTrack, action: TrackOptionsAction) {
         scope.launch {
@@ -512,8 +517,12 @@ fun SearchScreen(viewModel: SearchScreenViewModel = koinViewModel()) {
             val searchTabStateHolder = rememberSaveableStateHolder()
             when {
                 orderedTrackResults -> OrderedTrackResults(
-                    query = state.query, order = searchOrder, audioPluginId = audioPluginId,
-                    onPlay = { if (!isJamGuest && !isTrackBlacklisted(it)) playSingleTrack(it) },
+                    query = state.query, order = searchOrder,
+                    onPlay = { row ->
+                        if (!isJamGuest && !isTrackBlacklisted(row.track) && row.recordingIds.none { it in blockedTrackIds }) {
+                            playRecording(row.track, row.recordingIds)
+                        }
+                    },
                     savedTrackIds = savedTrackIds,
                     downloadStatus = { downloadStatuses[it] },
                     onFavorite = viewModel::toggleTrackIsFavorite,
@@ -539,7 +548,7 @@ fun SearchScreen(viewModel: SearchScreenViewModel = koinViewModel()) {
                         MetadataSupportedSearchType.ALL -> {
                             SearchAllTab(
                                 query = state.query,
-                                trackBadge = { track -> TrackPlaybackBadge(downloadStatuses[track.id] == DownloadStatus.Completed, audioPluginId, selectedCatalog) },
+                                trackBadge = { track -> TrackPlaybackBadge(downloadStatuses[track.id] == DownloadStatus.Completed, null, selectedCatalog) },
                                 tracks = state.tracks,
                                 albums = state.albums,
                                 artists = state.artists,
@@ -577,7 +586,7 @@ fun SearchScreen(viewModel: SearchScreenViewModel = koinViewModel()) {
                         MetadataSupportedSearchType.TRACK -> {
                             SearchTracksTab(
                                 query = state.query,
-                                trackBadge = { track -> TrackPlaybackBadge(downloadStatuses[track.id] == DownloadStatus.Completed, audioPluginId, selectedCatalog) },
+                                trackBadge = { track -> TrackPlaybackBadge(downloadStatuses[track.id] == DownloadStatus.Completed, null, selectedCatalog) },
                                 tracks = state.tracks,
                                 onLoadNextPage = viewModel::loadNextTracks,
                                 onTrackClick = ::playSingleTrack,

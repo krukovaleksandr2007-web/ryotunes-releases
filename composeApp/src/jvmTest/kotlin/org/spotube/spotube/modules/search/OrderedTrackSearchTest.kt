@@ -44,9 +44,9 @@ class OrderedTrackSearchTest {
     @Test
     fun bothCatalogsStartAndSpotifyWinsOverEarlierYoutubeResponse() = runBlocking {
         val youtubeStarted = CompletableDeferred<Unit>()
-        val spotifyTrack = track.copy(id = "spotify", isrcCode = "TEST00000001")
-        val duplicate = track.copy(id = "youtube-duplicate", isrcCode = "TEST00000001")
-        val unique = track.copy(id = "youtube-unique", isrcCode = "TEST00000002")
+        val spotifyTrack = track.copy(id = "spotify", isrcCode = "USABC2400001")
+        val duplicate = track.copy(id = "youtube-duplicate", isrcCode = "USABC2400001")
+        val unique = track.copy(id = "youtube-unique", isrcCode = "USABC2400002")
         val both = withTimeout(1_000) { searchBothCatalogs(TrackSearchOrder.SpotifyAndYouTube.catalogs) {
             when (it) {
                 TrackCatalog.Spotify -> { youtubeStarted.await(); listOf(spotifyTrack) }
@@ -55,6 +55,9 @@ class OrderedTrackSearchTest {
         } }
         assertEquals(listOf(spotifyTrack.id, unique.id), both.rows.map { it.track.id })
         assertEquals(listOf(TrackCatalog.Spotify, TrackCatalog.YouTubeMusic), both.rows.map { it.catalog })
+        assertEquals(setOf(TrackCatalog.Spotify, TrackCatalog.YouTubeMusic), both.rows.first().catalogs)
+        assertEquals(listOf(spotifyTrack.id, duplicate.id), both.rows.first().recordingIds)
+        assertEquals(listOf(unique.id), both.rows.last().recordingIds)
         assertTrue(both.anyAvailable)
     }
 

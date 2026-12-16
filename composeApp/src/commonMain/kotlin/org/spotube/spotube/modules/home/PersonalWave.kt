@@ -4,6 +4,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -96,8 +97,8 @@ internal class PersonalWave(
         supervisor.launch {
             val names = entry.track.artists.map { it.name }
             update {
-                if (artist) it.copy(hiddenArtists = it.hiddenArtists + waveKey(names.firstOrNull().orEmpty()))
-                else it.copy(hiddenSongs = it.hiddenSongs + songKey(entry.track.title, names))
+                if (artist) it.copy(hiddenArtists = it.hiddenArtists + waveArtistKey(names.firstOrNull().orEmpty()))
+                else it.copy(hiddenSongs = it.hiddenSongs + waveDedupeKey(entry.track.title, names))
             }
             val lineup = queue.queueFlow.value
             val hide = lineup.filterIsInstance<QueueEntry.StreamingTrack>().filter {
@@ -266,15 +267,20 @@ internal class PersonalWave(
                 var attempts = 0
                 val candidates = mutableListOf<Suggested>()
                 val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
-                val (spotifySeeds, youtubeSeeds) = coroutineScope {
-                    val left = async { limited(7_500) { recommendationSeeds(spotify, WaveProvider.SPOTIFY, taste, filters, audio) }.orEmpty() }
-                    val right = async { limited(7_500) { recommendationSeeds(youtube, WaveProvider.YOUTUBE, taste, filters, audio) }.orEmpty() }
-                    left.await() to right.await()
+                val catalogs = mapOf(WaveProvider.SPOTIFY to spotify, WaveProvider.YOUTUBE to youtube)
+                val pending = mutableMapOf<WaveProvider, Deferred<WaveRadioPage<MetadataTrack>>>()
+                fun fetch(provider: WaveProvider, ids: List<String>? = null) {
+                    val catalog = catalogs[provider] ?: return
+                    pending[provider] = async {
+                        val seeds = ids ?: limited(7_500) {
+                            recommendationSeeds(catalog, provider, taste, filters, audio)
+                        }.orEmpty().take(4)
+                        // Native radio uses one seed per request for both providers.
+                        val tracks = recommendations(catalog, seeds.take(1))
+                        WaveRadioPage(tracks, seeds.drop(1))
+                    }
                 }
-                // Spotify Radio takes the first seed, YouTube Music Radio takes the last.
-                // Issue one seed per call for both services so tastes from different artists are represented.
-                val spotifyBatches = ArrayDeque(spotifySeeds.take(4).map(::listOf))
-                val youtubeBatches = ArrayDeque(youtubeSeeds.take(4).map(::listOf))
+                catalogs.keys.forEach { fetch(it) }
                 val recentIds = taste.recent.take(10).map {
                     waveDedupeKey(it.title, listOf(it.artist.substringBefore(", ")))
                 }.toSet()
@@ -294,15 +300,19 @@ internal class PersonalWave(
                     }
                 }
 
-                fun hasMore() = spotifyBatches.isNotEmpty() || youtubeBatches.isNotEmpty()
+                fun hasMore() = pending.isNotEmpty()
 
-                suspend fun replenishPool() = coroutineScope {
-                    val leftIds = spotifyBatches.removeFirstOrNull().orEmpty()
-                    val rightIds = youtubeBatches.removeFirstOrNull().orEmpty()
-                    val left = async { recommendations(spotify, leftIds) }
-                    val right = async { recommendations(youtube, rightIds) }
-                    addTracks(WaveProvider.SPOTIFY, left.await())
-                    addTracks(WaveProvider.YOUTUBE, right.await())
+                suspend fun replenishPool(wait: Boolean) {
+                    while (pending.isNotEmpty()) {
+                        val ready = pending.filterValues { it.isCompleted }
+                        if (ready.isEmpty() && !wait) return
+                        val (provider, page) = awaitWaveProvider(ready.ifEmpty { pending })
+                        pending.remove(provider)
+                        addTracks(provider, page.tracks)
+                        if (page.remainingSeeds.isNotEmpty()) fetch(provider, page.remainingSeeds)
+                        // Don't wait for a slow or unavailable catalog while another has candidates.
+                        if (ready.isEmpty()) return
+                    }
                 }
 
                 fun pick(allowDenseFallback: Boolean): Suggested? {
@@ -326,19 +336,23 @@ internal class PersonalWave(
                 suspend fun next(): QueueEntry.StreamingTrack? {
                     repeat(12) {
                         if (plugins.selectedAudioPlugin.value !== audio) return null
-                        // Give the other provider a fresh batch before letting one dominate the queue.
-                        if (lastProvider != null &&
-                            candidates.none { it.provider != lastProvider } && hasMore()) replenishPool()
+                        // Use new pages as they arrive. A slow provider must not block a healthy one.
+                        replenishPool(wait = false)
                         val choice = pick(false) ?: run {
-                            if (hasMore()) replenishPool()
-                            pick(!hasMore())
+                            val dense = pick(true)
+                            if (hasMore()) {
+                                if (dense == null) replenishPool(wait = true)
+                                else withTimeoutOrNull(250) { replenishPool(wait = true) }
+                            }
+                            pick(false) ?: dense ?: pick(true)
                         }
                         if (choice == null) { if (!hasMore()) return null; return@repeat }
                         candidates.remove(choice)
                         val (provider, track) = choice
                         tried.add(provider to track.id)
                         val (hint, version) = choice.youtubeRecording() ?: findRecording(audio, track) ?: return@repeat
-                        if (!accepts(track) || !videos.add(hint.id)) return@repeat
+                        if (!accepts(track) || settings.value.blocks(hint.title, track.artists.map { it.name }) ||
+                            !videos.add(hint.id)) return@repeat
                         val key = waveDedupeKey(track.title, track.artists.map { it.name })
                         if (!used.add(key)) return@repeat
                         track.isrcCode?.takeIf(String::isNotBlank)?.let { usedIsrc += it.uppercase() }

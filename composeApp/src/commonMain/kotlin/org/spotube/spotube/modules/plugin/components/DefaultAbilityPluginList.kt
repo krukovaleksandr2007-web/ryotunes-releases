@@ -82,6 +82,7 @@ import org.spotube.spotube.core.ui.component.AdaptiveDropdownBottomSheet
 import org.spotube.spotube.core.ui.component.AdaptiveMenuItem
 import org.spotube.spotube.core.ui.component.HeaderDisplayMode
 import org.spotube.spotube.modules.plugin.AbilitySelection
+import org.spotube.spotube.modules.plugin.pluginSourceStatus
 import org.spotube.spotube.modules.plugin.PluginAbility
 import org.spotube.spotube.modules.plugin.PluginEntry
 import org.spotube.spotube.resources.iconsax.Iconsax
@@ -93,6 +94,7 @@ import org.spotube.spotube.resources.iconsax.IconsaxTextalignLeft
 import okio.Path
 import org.jetbrains.compose.resources.stringResource
 import spotube.composeapp.generated.resources.Res
+import spotube.composeapp.generated.resources.ryo_source_not_configured
 import spotube.composeapp.generated.resources.plugin_version_label
 import spotube.composeapp.generated.resources.settings_plugins_ability_audio
 import spotube.composeapp.generated.resources.settings_plugins_ability_lyrics
@@ -311,6 +313,20 @@ private fun DefaultAbilityRowContent(
             SelectedPluginChip(
                 ability, selection.selectedPlugin, selection.pluginLogoPaths[selection.selectedPlugin?.id],
                 modifier = Modifier.padding(top = 6.dp))
+            if (ability == PluginAbility.METADATA || ability == PluginAbility.AUDIO) {
+                val status = pluginSourceStatus(
+                    installed = selection.selectedPlugin != null,
+                    selected = selection.selectedPlugin != null,
+                    auth = selection.selectedAuthState)
+                if (selection.selectedPlugin != null) {
+                    PluginSourceStatusLabel(status)
+                } else {
+                    Text(
+                        stringResource(Res.string.ryo_source_not_configured),
+                        style = AppTheme.typography.labelSmall,
+                        color = AppTheme.colors.onSurfaceVariant)
+                }
+            }
         }
         Column(
             modifier = Modifier.fillMaxHeight(),

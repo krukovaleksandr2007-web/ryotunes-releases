@@ -45,6 +45,7 @@ import org.spotube.spotube.core.navigation.navPredictivePopTransitionSpec
 import org.spotube.spotube.core.navigation.navPushTransitionSpec
 import org.spotube.spotube.core.navigation.rememberNavigationState
 import org.spotube.spotube.core.navigation.toEntries
+import org.spotube.spotube.core.ui.component.FavoriteHeartMotionHost
 import org.spotube.spotube.core.ui.component.LocalSharedTransitionScope
 import org.spotube.spotube.core.ui.theming.SpotubeTheme
 import org.spotube.spotube.modules.library.LibraryTab
@@ -212,7 +213,7 @@ fun App(
             CompositionLocalProvider(
                 LocalPluginTutorialController provides pluginTutorialController,
             ) {
-                Box(modifier = Modifier.fillMaxSize()) {
+                FavoriteHeartMotionHost {
                     val currentRoute =
                         navigationState.backStacks[navigationState.topLevelRoute]?.last()
                     LaunchedEffect(currentRoute) {

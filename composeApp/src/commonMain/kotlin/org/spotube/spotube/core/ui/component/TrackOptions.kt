@@ -71,8 +71,6 @@ import org.spotube.spotube.resources.iconsax.IconsaxAddSquare
 import org.spotube.spotube.resources.iconsax.IconsaxCd
 import org.spotube.spotube.resources.iconsax.IconsaxCheckCircle
 import org.spotube.spotube.resources.iconsax.IconsaxDirectboxReceive
-import org.spotube.spotube.resources.iconsax.IconsaxHeart
-import org.spotube.spotube.resources.iconsax.IconsaxHeart2
 import org.spotube.spotube.resources.iconsax.IconsaxMusicCircle
 import org.spotube.spotube.resources.iconsax.IconsaxMusicPlaylist
 import org.spotube.spotube.resources.iconsax.IconsaxMusicSquareRemove
@@ -203,7 +201,8 @@ fun TrackOptionsBottomSheet(
                         dismissAnimated()
                     },
                     isInJam = isInJam,
-                    isJamGuest = isJamGuest).forEach { item ->
+                    isJamGuest = isJamGuest,
+                    favoriteIconSize = look.iconSize).forEach { item ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -213,7 +212,9 @@ fun TrackOptionsBottomSheet(
                             .padding(look.itemPadding),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(look.itemGap)) {
-                        item.icon?.let { icon ->
+                        if (item.leadingContent != null) {
+                            item.leadingContent.invoke()
+                        } else item.icon?.let { icon ->
                             AppIcon(
                                 imageVector = icon,
                                 contentDescription = null,
@@ -285,7 +286,9 @@ internal fun buildTrackMenuItems(
     onAction: (TrackOptionsAction) -> Unit,
     onAlbumClick: () -> Unit,
     isInJam: Boolean = false,
-    isJamGuest: Boolean = false): List<AdaptiveMenuItem> = buildList {
+    isJamGuest: Boolean = false,
+    favoriteIconSize: androidx.compose.ui.unit.Dp = 22.dp,
+): List<AdaptiveMenuItem> = buildList {
     if (isInJam) {
         add(
             AdaptiveMenuItem(
@@ -333,9 +336,11 @@ internal fun buildTrackMenuItems(
     }
 
     add(
-        AdaptiveMenuItem(
-            icon = if (state.isFavorite) Iconsax.IconsaxHeart2 else Iconsax.IconsaxHeart,
-            label = if (state.isFavorite) stringResource(Res.string.track_options_remove_from_favorites) else stringResource(Res.string.track_options_save_as_favorite),
+        favoriteTrackMenuItem(
+            identity = track.id,
+            liked = state.isFavorite,
+            label = stringResource(if (state.isFavorite) Res.string.track_options_remove_from_favorites else Res.string.track_options_save_as_favorite),
+            iconSize = favoriteIconSize,
             onClick = { onAction(TrackOptionsAction.ToggleFavorite) }))
 
     add(

@@ -99,8 +99,7 @@ import org.spotube.spotube.core.ui.theming.AppTheme
 import org.spotube.spotube.resources.iconsax.Iconsax
 import org.spotube.spotube.resources.iconsax.IconsaxCheckCircle
 import org.spotube.spotube.resources.iconsax.IconsaxMusic
-import org.spotube.spotube.resources.iconsax.IconsaxHeart
-import org.spotube.spotube.resources.iconsax.IconsaxHeart2
+import org.spotube.spotube.core.ui.component.favoriteTrackMenuItem
 import org.spotube.spotube.core.jam.JamRole
 import org.spotube.spotube.core.jam.JamRoomService
 import org.spotube.spotube.modules.downloads.readableDownload
@@ -384,7 +383,8 @@ internal fun LibraryAllTracksScreen(libraryState: LibraryState) {
 
     val saveFavoriteLabel = stringResource(Res.string.track_options_save_as_favorite)
     val removeFavoriteLabel = stringResource(Res.string.track_options_remove_from_favorites)
-    fun trackMenuItems(row: QueueEntry, activeDownload: Boolean) = buildList {
+    @Composable
+    fun trackMenuItems(row: QueueEntry, activeDownload: Boolean): List<AdaptiveMenuItem> = buildList {
         val online = (row as? QueueEntry.StreamingTrack)?.track
         add(AdaptiveMenuItem(Iconsax.IconsaxPlay, playMenuLabel, {
             val key = row.libraryKey(offline)
@@ -402,10 +402,11 @@ internal fun LibraryAllTracksScreen(libraryState: LibraryState) {
         if (favoriteKey != null) {
             val linkedIds = (catalog.map { it.id } + listOfNotNull(row.favoriteKey(), knownId, favoriteKey)).distinct()
             val activeIds = linkedIds.filter { it in favoriteIds }
-            add(AdaptiveMenuItem(
-                if (activeIds.isEmpty()) Iconsax.IconsaxHeart else Iconsax.IconsaxHeart2,
-                if (activeIds.isEmpty()) saveFavoriteLabel else removeFavoriteLabel,
-                {
+            add(favoriteTrackMenuItem(
+                identity = favoriteKey,
+                liked = activeIds.isNotEmpty(),
+                label = if (activeIds.isEmpty()) saveFavoriteLabel else removeFavoriteLabel,
+                onClick = {
                     scope.launch {
                         if (activeIds.isEmpty()) favorites.saveTracks(listOf(favoriteKey), representative)
                         else favorites.removeSavedTracks(activeIds)

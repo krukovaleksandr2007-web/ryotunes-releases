@@ -1529,7 +1529,7 @@
     <string name="ryo_tracks_save_error">Could not save your track list. Try again.</string>
     <string name="ryo_pair_spotify_youtube">Spotify + YouTube</string>
     <string name="ryo_pair_spotify_youtube_hint">Search both catalogs, Spotify results first. YouTube supplies audio; the installed Spotify plugin is search-only. Sign in to Spotify below if prompted.</string>
-    <string name="ryo_pair_selected">Both sources selected</string>
+    <string name="ryo_pair_selected">Catalog and audio mode configured</string>
     <string name="ryo_pair_enable">Use together</string>
     <string name="ryo_catalog_parallel_spotify_first">Both catalogs · Spotify first</string>
     <string name="ryo_source_found_in">Found in %1$s</string>
@@ -1581,4 +1581,14 @@
     <string name="ryo_library_review_cache_track">Playback cache</string>
     <string name="ryo_library_review_favorite_info">These older local favorites have no matching file in the index. They may have been added automatically, but could also be genuine likes.</string>
     <string name="ryo_library_review_favorite_track">Local favorite without an indexed file</string>
+    <string name="ryo_source_catalog_role">Catalog only · does not play audio</string>
+    <string name="ryo_source_not_installed">Plugin not installed</string>
+    <string name="ryo_source_not_selected">Installed · not the primary catalog</string>
+    <string name="ryo_source_checking">Checking plugin…</string>
+    <string name="ryo_source_ready">Plugin ready · sign-in not required</string>
+    <string name="ryo_source_sign_in_required">Sign in required</string>
+    <string name="ryo_source_signed_in">Plugin reports you\'re signed in</string>
+    <string name="ryo_source_unavailable">Couldn\'t start or check the plugin</string>
+    <string name="ryo_source_not_configured">No source selected</string>
+    <string name="ryo_source_select_catalog">Set as primary catalog</string>
 </resources>

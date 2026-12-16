@@ -41,11 +41,14 @@ import org.spotube.spotube.modules.plugin.components.GelIconTile
 import org.spotube.spotube.modules.plugin.components.PluginListPanel
 import org.spotube.spotube.modules.plugin.components.PluginRowSeparator
 import org.spotube.spotube.modules.plugin.components.PluginSectionHeader
+import org.spotube.spotube.modules.plugin.components.PluginSourceStatusLabel
 import spotube.composeapp.generated.resources.plugin_defaults_title
 import spotube.composeapp.generated.resources.plugin_installed_title
 import spotube.composeapp.generated.resources.ryotunes_catalog_shortcuts
 import spotube.composeapp.generated.resources.ryotunes_catalog_shortcuts_hint
-import spotube.composeapp.generated.resources.ryo_plugin_installed
+import spotube.composeapp.generated.resources.plugin_action_login
+import spotube.composeapp.generated.resources.ryo_source_select_catalog
+import spotube.composeapp.generated.resources.ryo_source_catalog_role
 import spotube.composeapp.generated.resources.ryo_plugin_login_failed
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -417,28 +420,40 @@ internal fun PluginScreenContent(
                                             style = AppTheme.typography.bodySmall,
                                             color = AppTheme.colors.onSurfaceVariant)
                                         for (source in ryotunesCatalogSources) {
-                                            val installed = data.plugins.firstOrNull {
-                                                it.plugin.name == source.label &&
-                                                    PluginAbility.METADATA in it.plugin.abilities
-                                            }
+                                            val installed = data.plugins.firstOrNull { source.matches(it.plugin) }
+                                            val catalog = data.abilitySelections.firstOrNull { it.ability == PluginAbility.METADATA }
+                                            val selected = installed != null && catalog?.selectedPlugin?.id == installed.plugin.id
+                                            val status = pluginSourceStatus(
+                                                installed != null, selected, installed?.authState ?: PluginAuthState())
                                             PluginPanel {
                                                 Column(
                                                     modifier = Modifier.fillMaxWidth().padding(12.dp),
                                                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                                     Text(source.label, style = AppTheme.typography.titleSmall)
                                                     Text(
+                                                        stringResource(Res.string.ryo_source_catalog_role),
+                                                        style = AppTheme.typography.labelSmall,
+                                                        color = AppTheme.colors.onSurfaceVariant)
+                                                    Text(
                                                         stringResource(source.purpose),
                                                         style = AppTheme.typography.bodySmall,
                                                         color = AppTheme.colors.onSurfaceVariant)
-                                                    if (installed == null) {
-                                                        MillenniumButton(onClick = { viewModel.showInstallDialog(source.repo) }) {
+                                                    PluginSourceStatusLabel(status)
+                                                    when {
+                                                        installed == null -> MillenniumButton(
+                                                            onClick = { viewModel.showInstallDialog(source.repo) }) {
                                                             Text(stringResource(Res.string.plugin_section_install))
                                                         }
-                                                    } else {
-                                                        Text(
-                                                            stringResource(Res.string.ryo_plugin_installed),
-                                                            style = AppTheme.typography.labelSmall,
-                                                            color = AppTheme.colors.primary)
+                                                        !selected -> MillenniumButton(
+                                                            onClick = { viewModel.selectPlugin(PluginAbility.METADATA, installed.plugin) }) {
+                                                            Text(stringResource(Res.string.ryo_source_select_catalog))
+                                                        }
+                                                        status == PluginSourceStatus.SignInRequired -> MillenniumButton(
+                                                            onClick = { viewModel.login(installed.plugin) },
+                                                            loading = installed.isAuthInProgress) {
+                                                            Text(stringResource(Res.string.plugin_action_login))
+                                                        }
+                                                        else -> Unit
                                                     }
                                                 }
                                             }

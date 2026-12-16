@@ -21,10 +21,11 @@ package org.spotube.spotube.modules.shell
 import org.koin.compose.koinInject
 import org.spotube.spotube.core.audioplayer.crossfade.NowPlayingDisplay
 import org.spotube.spotube.core.ui.component.FavoriteHeartIcon
+import org.spotube.spotube.core.ui.component.FavoriteHeartAnchor
+import org.spotube.spotube.core.ui.component.LocalFavoriteHeartMotion
 import org.spotube.millennium.composables.MillenniumIconButton
 import org.spotube.millennium.composables.MillenniumIconButtonStyle
 
-import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,8 +49,6 @@ fun PlayerHeartButton(
     savedTracksViewModel: SavedTracksViewModel,
     nowPlaying: NowPlayingDisplay = koinInject(),
     style: MillenniumIconButtonStyle = MillenniumIconButtonStyle.Secondary,
-    unlikedTint: Color? = null,
-    likedTint: Color? = null,
 ) {
     // The track the player shows, which a crossfade's first half keeps on the outgoing one.
     val currentQueueEntry by nowPlaying.entry.collectAsStateWithLifecycle()
@@ -71,14 +70,23 @@ fun PlayerHeartButton(
     }
     val isLiked = currentTrackId != null && currentTrackId in savedTrackIds
 
+    val anchor = remember(currentTrackId) { FavoriteHeartAnchor() }
+    val motion = LocalFavoriteHeartMotion.current
+    val pending = currentTrackId != null && currentTrackId in pendingSavedTrackIds
     MillenniumIconButton(
-        onClick = { currentTrackId?.let { savedTracksViewModel.toggleSavedTrack(it, (currentQueueEntry as? QueueEntry.StreamingTrack)?.track) } },
+        onClick = {
+            currentTrackId?.takeUnless { it in savedTracksViewModel.pendingSavedTrackIds.value }?.let { id ->
+                val likedBeforeTap = id in savedTracksViewModel.savedTrackIdsFlow.value
+                motion?.play(anchor, adding = !likedBeforeTap)
+                savedTracksViewModel.toggleSavedTrack(id, (currentQueueEntry as? QueueEntry.StreamingTrack)?.track)
+            }
+        },
         enabled = currentTrackId != null,
-        loading = currentTrackId != null && currentTrackId in pendingSavedTrackIds,
+        loading = pending,
         style = style) {
         FavoriteHeartIcon(
             liked = isLiked,
-            tint = if (isLiked) likedTint else unlikedTint,
+            anchor = anchor,
             contentDescription = stringResource(if (isLiked) Res.string.player_unlike_content_description else Res.string.player_like_content_description))
     }
 }
