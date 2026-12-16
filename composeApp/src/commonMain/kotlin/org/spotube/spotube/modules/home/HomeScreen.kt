@@ -70,6 +70,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.composeunstyled.currentWindowWidthBreakpoint
 import org.spotube.plugin_interfaces.plugin_apis.metadata.browse.MetadataBrowseGenre
 import org.spotube.plugin_interfaces.plugin_apis.metadata.browse.MetadataBrowseItem
@@ -127,6 +130,12 @@ fun HomeScreen(viewModel: HomeScreenViewModel) {
     var requestedCatalog by remember { mutableStateOf<TrackCatalog?>(null) }
     var selectingJob by remember { mutableStateOf<Job?>(null) }
     val android = getPlatform().type == PlatformType.Android
+    if (LocalHomeScreenViewModel.current == null) {
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(viewModel, lifecycle) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.keepCatalogsFresh() }
+        }
+    }
     val selectedCatalog = requestedCatalog ?: currentCatalog ?: TrackCatalog.YouTubeMusic
     val matchesTab = requestedCatalog == null || requestedCatalog == currentCatalog
     val desiredProvider = if (requestedCatalog == null) currentPlugin else {

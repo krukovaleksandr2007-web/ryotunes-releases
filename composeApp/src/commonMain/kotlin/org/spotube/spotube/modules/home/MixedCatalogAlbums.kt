@@ -46,6 +46,10 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import com.composeunstyled.Text
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
@@ -69,6 +73,7 @@ import org.spotube.spotube.modules.plugin.PluginManagerStates
 import org.spotube.spotube.modules.search.TrackCatalog
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 import spotube.composeapp.generated.resources.Res
 import spotube.composeapp.generated.resources.ryo_catalog_album_mix
 
@@ -114,20 +119,30 @@ internal fun rememberHomeAlbumFeeds(version: Int, enabled: Boolean): HomeAlbumFe
     } else false
     var batches by remember(sources) { mutableStateOf<Map<TrackCatalog, List<HomeCatalogAlbum>>>(emptyMap()) }
     var finished by remember(sources) { mutableStateOf<Set<TrackCatalog>>(emptySet()) }
+    val observedAuth = remember(sources) { mutableMapOf<String, Boolean>() }
     val imageContext = LocalPlatformContext.current
-    LaunchedEffect(sources, version, imageContext) {
-        coroutineScope {
-            sources.forEach { entry ->
-                val catalog = entry.playlistCatalog() ?: return@forEach
-                launch {
-                    val rows = repo.catalogAlbums(entry, force = version != 0)
-                    if (rows != null) batches = batches + (catalog to rows)
-                    finished = finished + catalog
-                    // Both tabs can immediately use a cached first screen, without composing
-                    // a second carousel or warming the whole catalog.
-                    val loader = SingletonImageLoader.get(imageContext)
-                    rows.orEmpty().take(3).forEach { row ->
-                        albumCoverRequest(imageContext, row)?.let { loader.execute(it) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(sources, version, imageContext, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            coroutineScope {
+                sources.forEach { entry ->
+                    val catalog = entry.playlistCatalog() ?: return@forEach
+                    launch {
+                        var force = version != 0
+                        while (true) {
+                            val rows = repo.catalogAlbums(entry, force)
+                            if (rows != null && (rows.isNotEmpty() || catalog !in batches)) {
+                                batches = batches + (catalog to rows)
+                            }
+                            finished = finished + catalog
+                            // Warm only the first few visible covers, not the entire carousel.
+                            val loader = SingletonImageLoader.get(imageContext)
+                            rows.orEmpty().take(3).forEach { row ->
+                                albumCoverRequest(imageContext, row)?.let { loader.execute(it) }
+                            }
+                            force = true
+                            delay(if (rows.isNullOrEmpty()) 60_000 else 10 * 60_000L)
+                        }
                     }
                 }
             }
@@ -135,9 +150,13 @@ internal fun rememberHomeAlbumFeeds(version: Int, enabled: Boolean): HomeAlbumFe
     }
     // Finishing sign-in should renew only that provider, not the other tab's warm data.
     LaunchedEffect(sources, activeSlot?.pluginId, activeAuthenticated, finished) {
-        if (!activeAuthenticated) return@LaunchedEffect
         val source = sources.firstOrNull { it.id == activeSlot?.pluginId } ?: return@LaunchedEffect
         val catalog = source.playlistCatalog() ?: return@LaunchedEffect
+        val previous = observedAuth.put(source.id, activeAuthenticated)
+        if (!activeAuthenticated) {
+            if (previous == true) batches = batches - catalog
+            return@LaunchedEffect
+        }
         if (catalog in finished && batches[catalog].isNullOrEmpty()) {
             repo.catalogAlbums(source, force = true)?.takeIf { it.isNotEmpty() }?.let {
                 batches = batches + (catalog to it)
@@ -155,6 +174,8 @@ internal suspend fun PluginManager.requestHomeCatalogAlbums(entry: PluginEntry):
     return try {
         withTimeoutOrNull(10_000) {
             withPluginService(entry) {
+                val needsLogin = coreAPI.requiresAuthentication
+                if (needsLogin && !coreAPI.loggedInFlow.first()) return@withPluginService emptyList()
                 val genres = withTimeoutOrNull(2_000) {
                     try { metadataBrowseAPI.genres() } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -191,6 +212,7 @@ internal suspend fun PluginManager.requestHomeCatalogAlbums(entry: PluginEntry):
                         }
                     }.orEmpty()
                 } else emptyList()
+                if (needsLogin && !coreAPI.loggedInFlow.first()) return@withPluginService emptyList()
                 (browseAlbums + featured + alternate).filter { it.id.isNotBlank() }
                     .distinctBy { it.id }.take(18).map { HomeCatalogAlbum(entry.id, catalog, it) }
             }

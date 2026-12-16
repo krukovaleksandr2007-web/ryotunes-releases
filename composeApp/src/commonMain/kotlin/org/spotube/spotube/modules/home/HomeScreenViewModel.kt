@@ -17,25 +17,35 @@
 
 package org.spotube.spotube.modules.home
 
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import org.spotube.plugin_interfaces.plugin_apis.metadata.browse.MetadataBrowseGenre
 import org.spotube.plugin_interfaces.plugin_apis.metadata.browse.MetadataBrowseItem
 import org.spotube.plugin_interfaces.plugin_apis.metadata.browse.MetadataBrowseSection
-import org.spotube.plugin_interfaces.plugin_apis.metadata.common.PaginationResult
 import org.spotube.plugin_interfaces.plugin_apis.metadata.common.PaginationStrategy
 import org.spotube.spotube.core.di.injectLogger
 import org.spotube.spotube.core.zipline.PluginService
 import org.spotube.spotube.modules.plugin.PluginManager
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
+import org.spotube.spotube.modules.plugin.PluginEntry
+import org.spotube.spotube.modules.plugin.PluginManagerStates
+import org.spotube.spotube.modules.plugin.isBrowseCatalog
+import org.spotube.spotube.modules.search.TrackCatalog
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -104,6 +114,8 @@ internal fun homeStateForCatalog(
     return if (contentProvider == selectedProviderId) state else fallback
 }
 
+internal val LocalHomeScreenViewModel = staticCompositionLocalOf<HomeScreenViewModel?> { null }
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeScreenViewModel(
     private val repository: HomeScreenRepository, private val pluginManager: PluginManager,
@@ -114,14 +126,29 @@ class HomeScreenViewModel(
     val uiState = state.asStateFlow()
     private val lastScreens = MutableStateFlow<Map<String, HomeScreenState.Data.Loaded>>(emptyMap())
     internal val catalogScreens = lastScreens.asStateFlow()
+    private var lastWarmEntries = emptyMap<String, PluginEntry>()
+    private val warmUpdated = mutableMapOf<String, TimeMark>()
+    private val warmRevision = MutableStateFlow(0)
+    private val accountEpochs = mutableMapOf<String, Int>()
     private val lastAuth = mutableMapOf<String, Boolean>()
     private val paginated = mutableSetOf<Pair<String, String>>()
 
     private fun publish(screen: HomeScreenState) {
         if (screen is HomeScreenState.Data.Loaded) screen.providerId?.let { id ->
-            lastScreens.update { (it - id + (id to screen)).entries.toList().takeLast(6).associate { it.toPair() } }
+            storeScreen(id, screen)
         }
         state.value = screen
+    }
+
+    private fun storeScreen(id: String, screen: HomeScreenState.Data.Loaded) {
+        lastScreens.update { (it - id + (id to screen)).entries.toList().takeLast(6).associate { it.toPair() } }
+    }
+
+    private fun invalidateCatalog(id: String) {
+        accountEpochs[id] = (accountEpochs[id] ?: 0) + 1
+        warmUpdated.remove(id)
+        lastScreens.update { it - id }
+        paginated.removeAll { it.first == id }
     }
 
     private fun changeScreen(transform: (HomeScreenState) -> HomeScreenState) =
@@ -149,14 +176,96 @@ class HomeScreenViewModel(
                     val (source, authenticated) = selection
                     val previous = lastAuth.put(source.pluginId, authenticated)
                     if (previous != null && previous != authenticated) {
-                        lastScreens.update { it - source.pluginId }
-                        paginated.removeAll { it.first == source.pluginId }
+                        invalidateCatalog(source.pluginId)
+                        warmRevision.update { it + 1 }
                         repository.resetBrowseSession()
                         if ((state.value as? HomeScreenState.Data)?.providerId == source.pluginId) {
                             state.value = HomeScreenState.Loading
                         }
                     }
-                    requestInitial(reset = true, clearCache = true, source = source)
+                    val warmed = lastScreens.value[source.pluginId]
+                    if (warmed != null && warmUpdated[source.pluginId]?.elapsedNow()?.let { it < 5.minutes } == true) {
+                        initialLoad?.cancel()
+                        genreLoad?.cancel()
+                        state.value = warmed
+                    } else {
+                        requestInitial(reset = true, clearCache = true, source = source)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * While the app is in use, each bundled catalog gets an independent, bounded refresh
+     * loop. Switching tabs changes neither this subscription nor the in-flight requests.
+     */
+    internal suspend fun keepCatalogsFresh() {
+        val installed = pluginManager.state.map { graph ->
+            val data = graph as? PluginManagerStates.Data
+            data?.generation to TrackCatalog.entries.mapNotNull { catalog ->
+                data?.plugins?.firstOrNull { it.isBrowseCatalog(catalog) }
+            }
+        }.distinctUntilChanged()
+        combine(installed, warmRevision) { plugins, _ -> plugins }.collectLatest { (generation, entries) ->
+            val known = entries.associateBy { it.id }
+            lastWarmEntries.forEach { (id, info) -> if (known[id] != info) invalidateCatalog(id) }
+            lastWarmEntries = known
+            coroutineScope {
+                entries.forEach { entry ->
+                    launch {
+                        while (true) {
+                            val last = warmUpdated[entry.id]
+                            if (last == null || last.elapsedNow() >= 5.minutes) {
+                                // Let the already-running foreground request finish rather than
+                                // opening another service for the same catalog on startup.
+                                if (pluginManager.selectedMetadataPlugin.value?.pluginId == entry.id) initialLoad?.join()
+                                if (warmUpdated[entry.id]?.elapsedNow()?.let { it < 5.minutes } == true) {
+                                    delay(60_000)
+                                    continue
+                                }
+                                val epoch = accountEpochs[entry.id]
+                                val previous = lastScreens.value[entry.id]
+                                val authBefore = pluginManager.selectedMetadataPlugin.value
+                                    ?.takeIf { it.pluginId == entry.id }?.loggedInFlow?.value
+                                val result = try {
+                                    repository.warmCatalog(entry, previous?.selectedGenreId)
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    null // Network/service errors must not blank existing content.
+                                }
+                                val actual = pluginManager.state.value as? PluginManagerStates.Data
+                                if (actual?.generation == generation && entry in actual?.plugins.orEmpty() &&
+                                    accountEpochs[entry.id] == epoch) {
+                                    val current = pluginManager.selectedMetadataPlugin.value?.takeIf { it.pluginId == entry.id }
+                                    val active = current != null
+                                    val authChanged = authBefore != null && current != null &&
+                                        current.loggedInFlow.value != authBefore
+                                    if (!authChanged) when (result) {
+                                        is CatalogWarmResult.Ready -> {
+                                            val screen = mergeWarmCatalog(entry.id, lastScreens.value[entry.id], result,
+                                                paginated.filter { it.first == entry.id }.mapTo(hashSetOf()) { it.second })
+                                            storeScreen(entry.id, screen)
+                                            warmUpdated[entry.id] = TimeSource.Monotonic.markNow()
+                                            // Don't interrupt pagination, an in-flight cold load or a genre click.
+                                            if (active && state.value !is HomeScreenState.Data.LoadingMore &&
+                                                initialLoad?.isActive != true && genreLoad?.isActive != true) state.value = screen
+                                        }
+                                        CatalogWarmResult.SignedOut -> {
+                                            if (current?.loggedInFlow?.value != true) {
+                                                invalidateCatalog(entry.id)
+                                                warmUpdated[entry.id] = TimeSource.Monotonic.markNow()
+                                                if (active) state.value = emptyHome(entry.id)
+                                            }
+                                        }
+                                        null -> Unit
+                                    }
+                                }
+                            }
+                            delay(60_000)
+                        }
+                    }
                 }
             }
         }
@@ -183,13 +292,22 @@ class HomeScreenViewModel(
             state.value = cached ?: HomeScreenState.Loading
         }
         initialLoad = viewModelScope.launch {
-            if (source != null) loadInitialData(source, fresh = clearCache) else state.value = emptyHome()
+            if (source == null) {
+                state.value = emptyHome()
+            } else {
+                val completed = withTimeoutOrNull(12_000) { loadInitialData(source, fresh = clearCache); true }
+                if (completed == null && state.value == HomeScreenState.Loading &&
+                    source === pluginManager.selectedMetadataPlugin.value) {
+                    state.value = HomeScreenState.Error(getString(Res.string.common_unknown_error), source.pluginId)
+                }
+            }
         }
     }
 
     private suspend fun loadInitialData(source: PluginService, fresh: Boolean): Unit = coroutineScope {
         var featuredOk = false
         var genresOk = false
+        var sectionOk = false
         var error: Exception? = null
         val featuredJob = launch {
             try {
@@ -217,9 +335,11 @@ class HomeScreenViewModel(
             val previous = state.value.asLoaded().selectedGenreId
             val selected = previous?.takeIf { id -> genres.any { it.id == id } } ?: genres.firstOrNull()?.id
             changeScreen { it.asLoaded(source.pluginId).copy(genres = genres, selectedGenreId = selected, providerId = source.pluginId) }
-            if (selected != null && (source.pluginId to selected) !in paginated) {
+            sectionOk = selected == null || (source.pluginId to selected) in paginated
+            if (selected != null && !sectionOk) {
                 try {
                     val result = repository.list(selected, source = source, fresh = fresh)
+                    sectionOk = result != null
                     changeScreen { current ->
                         val loaded = current.asLoaded()
                         loaded.copy(
@@ -240,6 +360,9 @@ class HomeScreenViewModel(
         }
         // Both children publish independently. Only show a whole-screen error if neither could load.
         joinAll(featuredJob, genresJob)
+        if (featuredOk && genresOk && sectionOk && source.pluginId == pluginManager.selectedMetadataPlugin.value?.pluginId) {
+            warmUpdated[source.pluginId] = TimeSource.Monotonic.markNow()
+        }
         if (!featuredOk && !genresOk && state.value !is HomeScreenState.Data) {
             state.value = HomeScreenState.Error(error?.message ?: getString(Res.string.common_unknown_error), source.pluginId)
         }
@@ -307,9 +430,13 @@ class HomeScreenViewModel(
     internal val mixVersion = _mixVersion.asStateFlow()
 
     fun refresh() {
-        val source = pluginManager.selectedMetadataPlugin.value ?: return
-        paginated.removeAll { it.first == source.pluginId }
+        warmUpdated.clear()
         _mixVersion.update { it + 1 }
-        requestInitial(reset = false, clearCache = true, source = source)
+        val source = pluginManager.selectedMetadataPlugin.value
+        if (source != null) {
+            paginated.removeAll { it.first == source.pluginId }
+            requestInitial(reset = false, clearCache = true, source = source)
+        }
+        warmRevision.update { it + 1 }
     }
 }

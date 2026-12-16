@@ -50,6 +50,9 @@ import org.spotube.spotube.core.ui.component.LocalSharedTransitionScope
 import org.spotube.spotube.core.ui.theming.SpotubeTheme
 import org.spotube.spotube.modules.library.LibraryTab
 import org.spotube.spotube.modules.settings.SettingsRepository
+import org.spotube.spotube.modules.home.HomeScreenViewModel
+import org.spotube.spotube.modules.home.LocalHomeScreenViewModel
+import org.koin.compose.viewmodel.koinViewModel
 import org.spotube.spotube.modules.shell.AppShell
 import org.spotube.spotube.modules.plugin.components.PluginPermissionDialog
 import org.spotube.spotube.modules.update.PluginUpdateDialog
@@ -195,6 +198,11 @@ fun App(
     val welcomeRepository: WelcomeRepository = koinInject()
     val showOnboarding by welcomeRepository.shouldShowOnboarding.collectAsStateWithLifecycle()
     val pluginTutorialController: PluginTutorialController = koinInject()
+    val home = if (!showOnboarding && getPlatform().type == PlatformType.Android)
+        koinViewModel<HomeScreenViewModel>() else null
+    LaunchedEffect(lifecycle, home) {
+        if (home != null) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { home.keepCatalogsFresh() }
+    }
 
     // The app always renders the shell + NavDisplay; onboarding is just the start destination.
     // When it is completed the destination flips to Home and the navigation state is rebuilt.
@@ -212,6 +220,7 @@ fun App(
         SpotubeTheme(settings = userSettings, precompiled = precompiledTheme, liveContext = themeContext) {
             CompositionLocalProvider(
                 LocalPluginTutorialController provides pluginTutorialController,
+                LocalHomeScreenViewModel provides home,
             ) {
                 FavoriteHeartMotionHost {
                     val currentRoute =

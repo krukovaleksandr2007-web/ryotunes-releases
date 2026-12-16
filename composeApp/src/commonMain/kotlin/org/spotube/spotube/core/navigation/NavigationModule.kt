@@ -25,6 +25,7 @@ import org.spotube.spotube.modules.devices.DevicesScreen
 import org.spotube.spotube.modules.devices.RemoteControlScreen
 import org.spotube.spotube.modules.jam.JamScreen
 import org.spotube.spotube.modules.home.HomeScreen
+import org.spotube.spotube.modules.home.LocalHomeScreenViewModel
 import org.spotube.spotube.modules.home.SecondaryCatalogAlbumScreen
 import org.spotube.spotube.modules.library.LibraryScreen
 import org.spotube.spotube.modules.library.playlist.CatalogPlaylistScreen
@@ -146,9 +147,9 @@ val navigationModule = module {
     navigation<Routes.Home> {
         // Android's catalog picker and the wave must remain available while swapping providers.
         if (org.spotube.spotube.getPlatform().type == org.spotube.spotube.PlatformType.Android) {
-            HomeScreen(viewModel = koinViewModel())
+            HomeScreen(viewModel = LocalHomeScreenViewModel.current ?: koinViewModel())
         } else {
-            MetadataPluginGuard { HomeScreen(viewModel = koinViewModel()) }
+            MetadataPluginGuard { HomeScreen(viewModel = LocalHomeScreenViewModel.current ?: koinViewModel()) }
         }
     }
     navigation<Routes.Search> { SearchScreen() }

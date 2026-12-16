@@ -31,6 +31,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeScreenRepository(
@@ -59,6 +63,31 @@ class HomeScreenRepository(
             if (it.isNotEmpty()) mixedAlbumCache.put(entry.id, it)
         }
     }
+
+    /**
+     * Fetch only the first screen of each installed catalog. A temporary service is only
+     * needed for a catalog that's not selected; it is released after this request.
+     * This intentionally doesn't flush or depend on the foreground pagination caches.
+     */
+    internal suspend fun warmCatalog(entry: PluginEntry, preferredGenreId: String?): CatalogWarmResult? =
+        withTimeoutOrNull(12_000) {
+            pluginManager.withScope {
+                pluginManager.withPluginService(entry) {
+                    if (coreAPI.requiresAuthentication && !coreAPI.loggedInFlow.first()) {
+                        return@withPluginService CatalogWarmResult.SignedOut
+                    }
+                    val catalog = coroutineScope {
+                        val featured = async { metadataBrowseAPI.featured() }
+                        val genres = metadataBrowseAPI.genres()
+                        val genre = preferredGenreId?.takeIf { id -> genres.any { it.id == id } } ?: genres.firstOrNull()?.id
+                        val page = genre?.let { metadataBrowseAPI.list(it) }
+                        CatalogWarmResult.Ready(featured.await(), genres, genre, page)
+                    }
+                    if (coreAPI.requiresAuthentication && !coreAPI.loggedInFlow.first()) CatalogWarmResult.SignedOut
+                    else catalog
+                }
+            }
+        }
 
     internal fun resetBrowseSession() {
         featuredItemCache.invalidateAll()
